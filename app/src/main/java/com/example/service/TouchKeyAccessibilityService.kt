@@ -5,10 +5,11 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.annotation.RequiresApi
 
 class TouchKeyAccessibilityService : AccessibilityService() {
 
@@ -19,10 +20,12 @@ class TouchKeyAccessibilityService : AccessibilityService() {
             private set
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        Log.i(TAG, "TouchKey Accessibility Service Connected")
+        Log.i(TAG, "TouchKey Accessibility Service Connected & Ready for Gestures")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -53,15 +56,18 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         try {
             val path = Path().apply {
                 moveTo(x, y)
+                lineTo(x + 1f, y + 1f) // Required for valid non-empty path
             }
-            val stroke = GestureDescription.StrokeDescription(path, 0, 50L)
+            val stroke = GestureDescription.StrokeDescription(path, 0, 60L)
             val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
             dispatchGesture(gesture, object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
+                    Log.d(TAG, "Tap gesture completed at (${x.toInt()}, ${y.toInt()})")
                     callback?.invoke(true)
                 }
                 override fun onCancelled(gestureDescription: GestureDescription?) {
+                    Log.w(TAG, "Tap gesture cancelled at (${x.toInt()}, ${y.toInt()})")
                     callback?.invoke(false)
                 }
             }, null)
@@ -76,11 +82,9 @@ class TouchKeyAccessibilityService : AccessibilityService() {
      */
     fun dispatchDoubleTap(x: Float, y: Float) {
         dispatchTap(x, y) { success ->
-            if (success) {
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    dispatchTap(x, y)
-                }, 100L)
-            }
+            mainHandler.postDelayed({
+                dispatchTap(x, y)
+            }, 120L)
         }
     }
 

@@ -140,6 +140,7 @@ class TouchKeyServerService : Service() {
         }
 
         _isServerRunning.value = true
+        inputDispatcher.pointerManager.showOverlay()
         inputDispatcher.log("SYSTEM", "Server started", "http://${_serverIp.value}:${_httpPort.value}")
 
         // Start Foreground Notification

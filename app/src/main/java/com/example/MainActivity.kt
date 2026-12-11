@@ -26,5 +26,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshCapabilities()
+        val srv = com.example.service.TouchKeyServerService.instance
+        if (srv != null && srv.isServerRunning.value) {
+            srv.inputDispatcher.pointerManager.showOverlay()
+        }
     }
 }

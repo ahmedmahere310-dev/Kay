@@ -57,6 +57,12 @@ class InputDispatcher(private val context: Context) {
             }
         }
 
+    init {
+        if (showPointerOverlay) {
+            pointerManager.showOverlay()
+        }
+    }
+
     fun log(category: String, summary: String, detail: String = "") {
         val entry = ActivityLogEntry(category = category, summary = summary, detail = detail)
         val current = _eventLogs.value.toMutableList()
@@ -167,6 +173,8 @@ class InputDispatcher(private val context: Context) {
                     }
                 }
             }
+        } else {
+            log("WARNING", "Accessibility disabled", "Enable TouchKey in Accessibility Settings to allow clicks")
         }
     }
 
@@ -176,7 +184,11 @@ class InputDispatcher(private val context: Context) {
         log("SCROLL", "dx: ${dx.toInt()}, dy: ${dy.toInt()}", "at (${curX.toInt()}, ${curY.toInt()})")
 
         val a11y = TouchKeyAccessibilityService.instance
-        a11y?.dispatchScroll(curX, curY, dx * 3f, dy * 3f)
+        if (a11y != null) {
+            a11y.dispatchScroll(curX, curY, dx * 3f, dy * 3f)
+        } else {
+            log("WARNING", "Accessibility disabled", "Enable TouchKey in Accessibility Settings to allow scroll")
+        }
     }
 
     private fun handleTouchbar(action: String) {

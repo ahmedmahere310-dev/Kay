@@ -36,8 +36,11 @@ class PointerOverlayManager(private val context: Context) {
         private set
 
     private var cursorView: View? = null
-    private var isOverlayAttached = false
+    var isOverlayAttached = false
+        private set
+
     private var isClickAnimating = false
+    private var lastPermissionCheckTime = 0L
 
     init {
         updateScreenDimensions()
@@ -48,62 +51,104 @@ class PointerOverlayManager(private val context: Context) {
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
             windowManager.defaultDisplay.getRealMetrics(metrics)
-            screenWidth = metrics.widthPixels.toFloat()
-            screenHeight = metrics.heightPixels.toFloat()
-            cursorX = screenWidth / 2f
-            cursorY = screenHeight / 2f
+            if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+                screenWidth = metrics.widthPixels.toFloat()
+                screenHeight = metrics.heightPixels.toFloat()
+                if (cursorX <= 0f || cursorY <= 0f) {
+                    cursorX = screenWidth / 2f
+                    cursorY = screenHeight / 2f
+                }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to get display metrics", e)
         }
     }
 
+    fun hasOverlayPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Settings.canDrawOverlays(context)
+        } else {
+            true
+        }
+    }
+
     fun showOverlay() {
         if (isOverlayAttached) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
-            Log.w(TAG, "Cannot show overlay: SYSTEM_ALERT_WINDOW permission missing")
+
+        if (!hasOverlayPermission()) {
+            Log.w(TAG, "Cannot attach pointer overlay: SYSTEM_ALERT_WINDOW permission not granted")
             return
         }
 
         mainHandler.post {
+            if (isOverlayAttached) return@post
+
             try {
                 updateScreenDimensions()
-                val cursorSize = 64
+                val density = context.resources.displayMetrics.density
+                // Size: 48dp box to comfortably house cursor and click ripple
+                val viewSize = (48 * density).toInt()
 
                 val view = object : View(context) {
-                    private val pointerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#4DEEEA")
+                    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#00FFFF") // Vivid Electric Cyan
                         style = Paint.Style.FILL
-                        setShadowLayer(8f, 2f, 4f, Color.parseColor("#80000000"))
+                        setShadowLayer(10f, 2f, 4f, Color.parseColor("#90000000"))
                     }
-                    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#0E1626")
+
+                    private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#000000") // Deep contrast outline
                         style = Paint.Style.STROKE
-                        strokeWidth = 3f
+                        strokeWidth = 2.5f * density
+                        strokeJoin = Paint.Join.ROUND
+                        strokeCap = Paint.Cap.ROUND
                     }
+
+                    private val innerAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#FFFFFF")
+                        style = Paint.Style.FILL
+                    }
+
                     private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#804DEEEA")
+                        color = Color.parseColor("#CC00FFFF")
                         style = Paint.Style.STROKE
-                        strokeWidth = 4f
+                        strokeWidth = 3f * density
                     }
 
                     override fun onDraw(canvas: Canvas) {
                         super.onDraw(canvas)
-                        // Draw cursor arrow pointer
+                        val s = density
+
+                        // Arrow pointer path with tip at (4*s, 4*s)
                         val path = Path().apply {
-                            moveTo(0f, 0f)
-                            lineTo(0f, 36f)
-                            lineTo(10f, 26f)
-                            lineTo(22f, 42f)
-                            lineTo(28f, 38f)
-                            lineTo(16f, 22f)
-                            lineTo(28f, 22f)
+                            moveTo(4f * s, 4f * s)
+                            lineTo(4f * s, 26f * s)
+                            lineTo(9.5f * s, 20.5f * s)
+                            lineTo(15.5f * s, 32f * s)
+                            lineTo(19.5f * s, 30f * s)
+                            lineTo(13.5f * s, 18.5f * s)
+                            lineTo(21f * s, 18.5f * s)
                             close()
                         }
-                        canvas.drawPath(path, pointerPaint)
-                        canvas.drawPath(path, strokePaint)
 
+                        // Outline
+                        canvas.drawPath(path, outlinePaint)
+                        // Main Fill
+                        canvas.drawPath(path, fillPaint)
+
+                        // Subtle inner highlight
+                        val innerPath = Path().apply {
+                            moveTo(6f * s, 7f * s)
+                            lineTo(6f * s, 18f * s)
+                            lineTo(10f * s, 15f * s)
+                            lineTo(13f * s, 21f * s)
+                            close()
+                        }
+                        canvas.drawPath(innerPath, innerAccentPaint)
+
+                        // Click feedback ripple
                         if (isClickAnimating) {
-                            canvas.drawCircle(4f, 4f, 18f, ripplePaint)
+                            canvas.drawCircle(4f * s, 4f * s, 14f * s, ripplePaint)
                         }
                     }
                 }
@@ -116,8 +161,8 @@ class PointerOverlayManager(private val context: Context) {
                 }
 
                 val params = WindowManager.LayoutParams(
-                    cursorSize,
-                    cursorSize,
+                    viewSize,
+                    viewSize,
                     layoutType,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -132,8 +177,10 @@ class PointerOverlayManager(private val context: Context) {
                 windowManager.addView(view, params)
                 cursorView = view
                 isOverlayAttached = true
+                Log.i(TAG, "Pointer overlay successfully attached to WindowManager at (${cursorX.toInt()}, ${cursorY.toInt()})")
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to attach cursor overlay", e)
+                Log.e(TAG, "Failed to attach cursor overlay to WindowManager", e)
+                isOverlayAttached = false
             }
         }
     }
@@ -145,6 +192,7 @@ class PointerOverlayManager(private val context: Context) {
                 cursorView?.let { windowManager.removeView(it) }
                 cursorView = null
                 isOverlayAttached = false
+                Log.i(TAG, "Pointer overlay removed from WindowManager")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to remove cursor overlay", e)
             }
@@ -154,6 +202,18 @@ class PointerOverlayManager(private val context: Context) {
     fun moveBy(dx: Float, dy: Float, sensitivity: Float = 1.0f) {
         cursorX = (cursorX + dx * sensitivity).coerceIn(0f, screenWidth)
         cursorY = (cursorY + dy * sensitivity).coerceIn(0f, screenHeight)
+
+        // If overlay is not attached yet, periodically check if permission is now granted and attach!
+        if (!isOverlayAttached) {
+            val now = System.currentTimeMillis()
+            if (now - lastPermissionCheckTime > 2000L) {
+                lastPermissionCheckTime = now
+                if (hasOverlayPermission()) {
+                    showOverlay()
+                    return
+                }
+            }
+        }
 
         if (isOverlayAttached && cursorView != null) {
             mainHandler.post {
@@ -165,7 +225,7 @@ class PointerOverlayManager(private val context: Context) {
                         windowManager.updateViewLayout(cursorView, params)
                     }
                 } catch (e: Exception) {
-                    // Ignored during rapid updates
+                    // Ignored during rapid movements
                 }
             }
         }
@@ -179,7 +239,7 @@ class PointerOverlayManager(private val context: Context) {
             mainHandler.postDelayed({
                 isClickAnimating = false
                 cursorView?.invalidate()
-            }, 120L)
+            }, 150L)
         }
     }
 }
