@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">TouchKey</string>
+    <string name="accessibility_service_description">Enables TouchKey Wireless to execute screen taps, trackpad navigation, gestures, and system actions received from connected web clients.</string>
+    <string name="ime_label">TouchKey Wireless IME</string>
+</resources>

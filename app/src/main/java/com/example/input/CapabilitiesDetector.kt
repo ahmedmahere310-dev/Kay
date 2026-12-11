@@ -1,0 +1,111 @@
+package com.example.input
+
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.os.Build
+import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
+import android.view.inputmethod.InputMethodManager
+import com.example.service.TouchKeyAccessibilityService
+import com.example.service.TouchKeyInputMethodService
+
+data class HostCapabilities(
+    val accessibilityEnabled: Boolean,
+    val imeEnabled: Boolean,
+    val imeSelected: Boolean,
+    val overlayPermission: Boolean,
+    val audioControlSupported: Boolean = true,
+    val gestureInjectionSupported: Boolean = true, // API 24+
+    val androidVersion: String = Build.VERSION.RELEASE,
+    val apiLevel: Int = Build.VERSION.SDK_INT,
+    val deviceModel: String = "${Build.MANUFACTURER} ${Build.MODEL}"
+) {
+    fun toMap(): Map<String, Boolean> {
+        return mapOf(
+            "accessibility" to accessibilityEnabled,
+            "ime" to imeEnabled,
+            "imeSelected" to imeSelected,
+            "overlay" to overlayPermission,
+            "audio" to audioControlSupported,
+            "gestures" to gestureInjectionSupported
+        )
+    }
+}
+
+object CapabilitiesDetector {
+
+    fun check(context: Context): HostCapabilities {
+        val accessibilityEnabled = isAccessibilityServiceEnabled(context) || TouchKeyAccessibilityService.instance != null
+        val (imeEnabled, imeSelected) = checkImeStatus(context)
+        val overlayPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Settings.canDrawOverlays(context)
+        } else {
+            true
+        }
+
+        return HostCapabilities(
+            accessibilityEnabled = accessibilityEnabled,
+            imeEnabled = imeEnabled || TouchKeyInputMethodService.instance != null,
+            imeSelected = imeSelected,
+            overlayPermission = overlayPerm,
+            audioControlSupported = true,
+            gestureInjectionSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+        )
+    }
+
+    private fun isAccessibilityServiceEnabled(context: Context): Boolean {
+        if (TouchKeyAccessibilityService.instance != null) return true
+        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
+        val enabledServices = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        val pkg = context.packageName
+        return enabledServices.any {
+            it.resolveInfo.serviceInfo.packageName == pkg &&
+            it.resolveInfo.serviceInfo.name.contains("TouchKeyAccessibilityService")
+        }
+    }
+
+    private fun checkImeStatus(context: Context): Pair<Boolean, Boolean> {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return Pair(false, false)
+        val enabledImes = imm.enabledInputMethodList
+        val pkg = context.packageName
+        val isEnabled = enabledImes.any { it.packageName == pkg }
+
+        val defaultIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) ?: ""
+        val isSelected = defaultIme.contains(pkg)
+
+        return Pair(isEnabled, isSelected)
+    }
+
+    fun openAccessibilitySettings(context: Context) {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(intent)
+    }
+
+    fun openImeSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(intent)
+    }
+
+    fun openOverlaySettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:${context.packageName}")
+            ).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun showImePicker(context: Context) {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showInputMethodPicker()
+    }
+}

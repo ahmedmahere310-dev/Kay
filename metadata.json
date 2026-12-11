@@ -1,0 +1,6 @@
+{
+  "name": "TouchKey Wireless",
+  "description": "Transform your Android device into a wireless keyboard, trackpad, and touchbar receiver controlled from any browser.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

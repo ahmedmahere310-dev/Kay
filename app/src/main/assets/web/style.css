@@ -1,0 +1,666 @@
+/* TOUCHKEY WIRELESS — Premium Laptop Keyboard & Trackpad Theme */
+:root {
+  --bg-chassis: #0b0e14;
+  --bg-keyboard-deck: #12161f;
+  --bg-key: #1c2230;
+  --bg-key-hover: #262e40;
+  --bg-key-active: #0f141f;
+  --key-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.6), 0 2px 4px -2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --key-active-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.8), 0 1px 1px rgba(255, 255, 255, 0.05);
+  --text-main: #e2e8f0;
+  --text-sub: #718096;
+  --text-ar: #38bdf8;
+  --rgb-glow: #4deeea;
+  --rgb-glow-soft: rgba(77, 238, 234, 0.18);
+  --pad-bg: #151b26;
+  --pad-border: #242c3d;
+  --accent-cyan: #4deeea;
+  --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* RGB Themes */
+body.theme-rgb-cyan {
+  --rgb-glow: #4deeea;
+  --rgb-glow-soft: rgba(77, 238, 234, 0.18);
+  --text-ar: #38bdf8;
+}
+body.theme-rgb-purple {
+  --rgb-glow: #b026ff;
+  --rgb-glow-soft: rgba(176, 38, 255, 0.22);
+  --text-ar: #c084fc;
+}
+body.theme-rgb-emerald {
+  --rgb-glow: #00f076;
+  --rgb-glow-soft: rgba(0, 240, 118, 0.18);
+  --text-ar: #4ade80;
+}
+body.theme-rgb-amber {
+  --rgb-glow: #ff9f1c;
+  --rgb-glow-soft: rgba(255, 159, 28, 0.2);
+  --text-ar: #fbbf24;
+}
+body.theme-dark-minimal {
+  --rgb-glow: #94a3b8;
+  --rgb-glow-soft: transparent;
+  --text-ar: #94a3b8;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+html, body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: var(--bg-chassis);
+  color: var(--text-main);
+  font-family: var(--font-family);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Top Header & Touch Bar */
+#top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #090c12;
+  border-bottom: 1px solid #1c2230;
+  padding: 6px 12px;
+  gap: 12px;
+  flex-shrink: 0;
+  z-index: 10;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.logo-dot {
+  width: 8px;
+  height: 8px;
+  background-color: var(--rgb-glow);
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--rgb-glow);
+}
+
+.brand-title {
+  color: #fff;
+  font-weight: 800;
+}
+
+.badge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.badge.connected {
+  background: rgba(16, 185, 129, 0.2);
+  color: #10b981;
+  border: 1px solid #10b981;
+}
+
+.badge.disconnected {
+  background: rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+  border: 1px solid #ef4444;
+}
+
+.ping-badge {
+  font-size: 10px;
+  color: var(--text-sub);
+  font-family: monospace;
+}
+
+/* Touchbar Styling */
+.touchbar-container {
+  flex: 1;
+  max-width: 600px;
+  background: #07090e;
+  border-radius: 6px;
+  border: 1px solid #181e2b;
+  overflow-x: auto;
+  padding: 2px 4px;
+}
+
+.touchbar-track {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tb-btn {
+  background: transparent;
+  border: none;
+  color: #cbd5e1;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  white-space: nowrap;
+}
+
+.tb-btn .icon {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.tb-btn:active, .tb-btn.active {
+  background: var(--rgb-glow-soft);
+  color: var(--rgb-glow);
+  transform: scale(0.95);
+}
+
+.tb-sep {
+  width: 1px;
+  height: 14px;
+  background: #242c3d;
+  margin: 0 2px;
+}
+
+/* Quick Controls */
+.quick-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pill-btn {
+  background: #171d28;
+  border: 1px solid #283347;
+  color: #e2e8f0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.pill-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.pill-btn:active {
+  background: var(--bg-key-hover);
+  border-color: var(--rgb-glow);
+}
+
+.mode-selector {
+  display: flex;
+  background: #10141d;
+  border: 1px solid #242c3d;
+  border-radius: 6px;
+  padding: 2px;
+}
+
+.mode-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-sub);
+  width: 28px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.mode-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.mode-btn.active {
+  background: #1e2636;
+  color: var(--rgb-glow);
+}
+
+/* Main Container */
+#main-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 6px 10px 10px 10px;
+  gap: 8px;
+  background: var(--bg-chassis);
+}
+
+/* Modes behavior */
+body.mode-combined #keyboard-wrapper {
+  flex: 0 0 auto;
+  height: 60%;
+}
+body.mode-combined #touchpad-wrapper {
+  flex: 1;
+}
+
+body.mode-keyboard #keyboard-wrapper {
+  flex: 1;
+  height: 100%;
+}
+body.mode-keyboard #touchpad-wrapper {
+  display: none;
+}
+
+body.mode-trackpad #keyboard-wrapper {
+  display: none;
+}
+body.mode-trackpad #touchpad-wrapper {
+  flex: 1;
+  height: 100%;
+}
+
+/* Keyboard Styling */
+#keyboard-wrapper {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+}
+
+.laptop-keyboard {
+  width: 100%;
+  max-width: 1100px;
+  height: 100%;
+  background: var(--bg-keyboard-deck);
+  border-radius: 10px;
+  padding: 6px;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.05);
+  border: 1px solid #1e2636;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.kb-row {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+  flex: 1;
+}
+
+.fn-row {
+  flex: 0.7;
+}
+
+.nav-cluster-row {
+  display: none; /* Embedded directly into bottom and arrows on compact views */
+}
+
+/* Individual Keycap */
+.key {
+  flex: 1;
+  background: var(--bg-key);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 2px solid rgba(0, 0, 0, 0.6);
+  border-radius: 5px;
+  color: var(--text-main);
+  box-shadow: var(--key-shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+  font-family: var(--font-family);
+  font-size: 13px;
+  font-weight: 600;
+  transition: transform 0.05s ease, background 0.05s ease, box-shadow 0.05s ease;
+  min-width: 0;
+  padding: 2px;
+}
+
+.key:active, .key.pressed {
+  background: var(--bg-key-active);
+  transform: translateY(2px) scale(0.97);
+  box-shadow: var(--key-active-shadow), 0 0 12px var(--rgb-glow-soft);
+  border-color: var(--rgb-glow);
+  color: #fff;
+}
+
+.key.latched {
+  background: #1a2c3a;
+  border-color: var(--rgb-glow);
+  color: var(--rgb-glow);
+  box-shadow: inset 0 0 8px var(--rgb-glow-soft);
+}
+
+.k-sub {
+  font-size: 9px;
+  color: var(--text-sub);
+  position: absolute;
+  top: 2px;
+  left: 4px;
+}
+
+.k-main {
+  font-size: 12px;
+}
+
+.k-ar {
+  font-size: 11px;
+  color: var(--text-ar);
+  position: absolute;
+  bottom: 2px;
+  right: 4px;
+  display: none;
+}
+
+body.layout-ar .k-ar {
+  display: inline-block;
+}
+
+/* Key Widths */
+.key-wide-1 { flex: 1.5; }
+.key-wide-2 { flex: 1.8; }
+.key-wide-3 { flex: 2.2; }
+.key-space { flex: 5.5; }
+.key-fn { font-size: 10px; color: var(--text-sub); }
+.key-esc { flex: 1.2; color: #f87171; }
+.key-del { flex: 1.2; }
+.key-mod { font-size: 11px; color: #94a3b8; }
+.key-arrow { font-size: 11px; color: var(--rgb-glow); }
+
+/* Caps Lock LED */
+.key-caps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.caps-led {
+  width: 5px;
+  height: 5px;
+  background-color: #334155;
+  border-radius: 50%;
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  transition: all 0.2s;
+}
+
+.key-caps.active-caps .caps-led {
+  background-color: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+}
+
+/* Touchpad Styling */
+#touchpad-wrapper {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.laptop-trackpad {
+  width: 100%;
+  max-width: 650px;
+  height: 100%;
+  background: var(--pad-bg);
+  border-radius: 12px;
+  border: 1px solid var(--pad-border);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.7), 0 2px 4px rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.trackpad-surface {
+  flex: 1;
+  position: relative;
+  background: radial-gradient(circle at center, #18202d 0%, #121722 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pad-guide {
+  pointer-events: none;
+  opacity: 0.35;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  color: #94a3b8;
+}
+
+.touch-indicator {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--rgb-glow);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s, transform 0.05s ease-out;
+  background: var(--rgb-glow-soft);
+}
+
+.trackpad-buttons {
+  height: 44px;
+  display: flex;
+  border-top: 1px solid #1f2737;
+  background: #11151e;
+}
+
+.pad-btn {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.1s;
+}
+
+.pad-btn:active {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--rgb-glow);
+  box-shadow: inset 0 2px 4px rgba(0,0,0,0.6);
+}
+
+.pad-btn.left-click {
+  border-right: 1px solid #1f2737;
+}
+
+/* Modals */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  transition: opacity 0.2s;
+}
+
+.modal-overlay.hidden {
+  display: none;
+}
+
+.modal-card {
+  background: #161c28;
+  border: 1px solid #283347;
+  border-radius: 12px;
+  padding: 24px;
+  width: 90%;
+  max-width: 380px;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.modal-header h3 {
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.modal-logo {
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--rgb-glow);
+}
+
+.close-x {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.modal-desc {
+  font-size: 13px;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+.pin-inputs {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.pin-digit {
+  width: 50px;
+  height: 56px;
+  background: #0f131a;
+  border: 2px solid #242c3d;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.pin-digit:focus {
+  border-color: var(--rgb-glow);
+  box-shadow: 0 0 10px var(--rgb-glow-soft);
+}
+
+.error-msg {
+  color: #ef4444;
+  font-size: 12px;
+  text-align: center;
+  min-height: 16px;
+}
+
+.submit-btn {
+  background: var(--rgb-glow);
+  color: #0b0e14;
+  border: none;
+  padding: 12px;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.submit-btn:active {
+  opacity: 0.85;
+}
+
+/* Settings Items */
+.setting-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+
+.range-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.range-wrap input[type=range] {
+  width: 100px;
+}
+
+select {
+  background: #0f131a;
+  color: #fff;
+  border: 1px solid #283347;
+  padding: 6px 10px;
+  border-radius: 6px;
+  outline: none;
+}
+
+/* Landscape Mobile Tweaks */
+@media (max-height: 500px) {
+  #top-bar {
+    padding: 3px 8px;
+  }
+  .touchbar-container {
+    max-width: 450px;
+  }
+  .tb-btn {
+    height: 22px;
+    font-size: 10px;
+  }
+  #main-container {
+    padding: 3px 6px 6px 6px;
+    gap: 4px;
+  }
+  .key {
+    font-size: 11px;
+  }
+  .k-main {
+    font-size: 11px;
+  }
+  .trackpad-buttons {
+    height: 36px;
+  }
+}
