@@ -97,6 +97,10 @@ class InputDispatcher(private val context: Context) {
 
     val shellEngine = ShellInputEngine.getOrCreate()
 
+    private var isLeftMouseHeld = false
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+
     private fun handleKeyDown(event: InboundEvent.KeyDown) {
         val androidKeyCode = KeycodeMapper.toAndroidKeyCode(event.code)
         log("KEY_DOWN", event.key.ifBlank { event.code }, "Code: ${event.code} (Android: $androidKeyCode)")
@@ -129,33 +133,30 @@ class InputDispatcher(private val context: Context) {
             return
         }
 
-        // 3. Active TouchKey IME InputConnection
+        // 3. Active TouchKey IME InputConnection (Hardware-style KeyEvent injection + Unicode Arabic fallback)
         val ime = TouchKeyInputMethodService.instance
         if (ime != null && ime.hasActiveConnection()) {
             when {
-                event.code == "Backspace" -> {
-                    ime.sendBackspace()
-                    return
-                }
-                event.code == "Enter" -> {
-                    ime.sendEnter()
-                    return
-                }
-                event.code == "Space" && !hasModifier -> {
-                    ime.commitText(" ")
-                    return
-                }
-                // Non-ASCII (e.g. Arabic) or printable single char without Ctrl/Alt/Meta
+                // Non-ASCII (e.g. Arabic) or unmapped printable symbol without Ctrl/Alt/Meta
                 !hasModifier && event.key.length == 1 && (isNonAscii || androidKeyCode == KeyEvent.KEYCODE_UNKNOWN) -> {
                     ime.commitText(event.key)
                     return
                 }
-                !hasModifier && event.key.length == 1 && !event.code.startsWith("F") -> {
-                    ime.commitText(event.key)
+                event.code == "Backspace" && !hasModifier -> {
+                    ime.sendBackspace()
+                    return
+                }
+                event.code == "Enter" && !hasModifier -> {
+                    ime.sendEnter()
                     return
                 }
                 androidKeyCode != KeyEvent.KEYCODE_UNKNOWN -> {
-                    ime.sendKeyDown(androidKeyCode, event.modifiers)
+                    val effectiveModifiers = if (!event.modifiers.shift && event.key.length == 1 && event.key[0].isUpperCase()) {
+                        event.modifiers.copy(shift = true)
+                    } else {
+                        event.modifiers
+                    }
+                    ime.sendKeyDown(androidKeyCode, effectiveModifiers)
                     return
                 }
             }
@@ -200,8 +201,11 @@ class InputDispatcher(private val context: Context) {
             return
         }
 
+        val isNonAscii = event.key.length == 1 && event.key[0].code > 127
         val ime = TouchKeyInputMethodService.instance
-        if (ime != null && ime.hasActiveConnection() && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
+        if (ime != null && ime.hasActiveConnection() && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN && !isNonAscii &&
+            event.code != "Backspace" && event.code != "Enter"
+        ) {
             ime.sendKeyUp(androidKeyCode, event.modifiers)
         }
     }
@@ -272,7 +276,9 @@ class InputDispatcher(private val context: Context) {
             return
         }
 
-        pointerManager.triggerClickAnimation()
+        if (action != "up") {
+            pointerManager.triggerClickAnimation()
+        }
         val curX = pointerManager.cursorX
         val curY = pointerManager.cursorY
 
@@ -290,16 +296,32 @@ class InputDispatcher(private val context: Context) {
             return
         }
 
-        // 2. Accessibility tap
+        // 2. Accessibility gestures (supports taps, double-taps, hold-to-drag, and long-press right-click)
         val a11y = TouchKeyAccessibilityService.instance
         if (a11y != null) {
-            when (action) {
-                "double" -> a11y.dispatchDoubleTap(curX, curY)
-                "click", "down" -> {
-                    if (button == "right") {
-                        a11y.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
-                    } else {
-                        a11y.dispatchTap(curX, curY)
+            if (button == "right") {
+                if (action == "click" || action == "down") {
+                    a11y.dispatchLongPress(curX, curY)
+                }
+            } else {
+                when (action) {
+                    "double" -> a11y.dispatchDoubleTap(curX, curY)
+                    "click" -> a11y.dispatchTap(curX, curY)
+                    "down" -> {
+                        dragStartX = curX
+                        dragStartY = curY
+                        isLeftMouseHeld = true
+                    }
+                    "up" -> {
+                        if (isLeftMouseHeld) {
+                            isLeftMouseHeld = false
+                            val dragDistance = kotlin.math.hypot(curX - dragStartX, curY - dragStartY)
+                            if (dragDistance > 12f) {
+                                a11y.dispatchDrag(dragStartX, dragStartY, curX, curY)
+                            } else {
+                                a11y.dispatchTap(curX, curY)
+                            }
+                        }
                     }
                 }
             }
@@ -411,6 +433,7 @@ class InputDispatcher(private val context: Context) {
     }
 
     fun releaseAllHeldKeys() {
+        isLeftMouseHeld = false
         bluetoothHidBridge.releaseAll()
         systemDriver.releaseAll()
         TouchKeyInputMethodService.instance?.releaseAllHeldKeys()

@@ -35,11 +35,26 @@ class TouchKeyInputMethodService : InputMethodService() {
         Log.i(TAG, "TouchKey IME Service Created")
     }
 
+    /**
+     * When a wireless TouchKey client is connected, hide the on-screen soft keyboard
+     * just like an attached physical hardware keyboard so it doesn't cover simulators/games.
+     */
+    override fun onEvaluateInputViewShown(): Boolean {
+        val clientsConnected = TouchKeyServerService.instance
+            ?.connectedClients
+            ?.value
+            ?.isNotEmpty() == true
+        if (clientsConnected) {
+            return false
+        }
+        return super.onEvaluateInputViewShown()
+    }
+
     override fun onCreateInputView(): View {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#12161F"))
-            setPadding(32, 24, 32, 24)
+            setPadding(24, 14, 24, 14)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -47,17 +62,17 @@ class TouchKeyInputMethodService : InputMethodService() {
         }
 
         val title = TextView(this).apply {
-            text = "TOUCHKEY HARDWARE-COMPATIBLE IME"
+            text = "TOUCHKEY WIRELESS KEYBOARD"
             setTextColor(Color.parseColor("#4DEEEA"))
-            textSize = 14f
+            textSize = 12f
             gravity = Gravity.CENTER
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
 
         val subtitle = TextView(this).apply {
-            text = "Active — Forwarding hardware key events, hold states & text to active window"
+            text = "Connect from browser to hide this bar and type like a hardware keyboard"
             setTextColor(Color.parseColor("#A0AEC0"))
-            textSize = 12f
+            textSize = 11f
             gravity = Gravity.CENTER
         }
 
@@ -158,14 +173,21 @@ class TouchKeyInputMethodService : InputMethodService() {
     fun sendBackspace(): Boolean {
         if (currentInputConnection == null) return false
         return try {
+            val now = SystemClock.uptimeMillis()
             mainHandler.post {
                 val ic = currentInputConnection ?: return@post
-                val selected = ic.getSelectedText(0)
-                if (!selected.isNullOrEmpty()) {
-                    ic.commitText("", 1)
-                } else {
-                    ic.deleteSurroundingText(1, 0)
-                }
+                ic.sendKeyEvent(
+                    KeyEvent(
+                        now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL,
+                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM
+                    )
+                )
+                ic.sendKeyEvent(
+                    KeyEvent(
+                        now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL,
+                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM
+                    )
+                )
             }
             true
         } catch (e: Exception) {
@@ -180,14 +202,18 @@ class TouchKeyInputMethodService : InputMethodService() {
             val now = SystemClock.uptimeMillis()
             mainHandler.post {
                 val ic = currentInputConnection ?: return@post
-                val editorInfo = currentInputEditorInfo
-                if (editorInfo != null && (editorInfo.imeOptions and EditorInfo.IME_MASK_ACTION) != EditorInfo.IME_ACTION_NONE) {
-                    val action = editorInfo.imeOptions and EditorInfo.IME_MASK_ACTION
-                    ic.performEditorAction(action)
-                } else {
-                    ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM))
-                    ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM))
-                }
+                ic.sendKeyEvent(
+                    KeyEvent(
+                        now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER,
+                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM
+                    )
+                )
+                ic.sendKeyEvent(
+                    KeyEvent(
+                        now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER,
+                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM
+                    )
+                )
             }
             true
         } catch (e: Exception) {

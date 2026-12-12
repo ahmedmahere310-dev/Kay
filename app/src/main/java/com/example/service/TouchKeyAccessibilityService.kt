@@ -80,7 +80,23 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun dispatchDrag(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long = 300L) {
+    fun dispatchLongPress(x: Float, y: Float, durationMs: Long = 550L) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+
+        try {
+            val path = Path().apply {
+                moveTo(x, y)
+                lineTo(x + 1f, y + 1f)
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceAtLeast(450L))
+            val gesture = GestureDescription.Builder().addStroke(stroke).build()
+            dispatchGesture(gesture, null, null)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to dispatch long press at ($x, $y)", e)
+        }
+    }
+
+    fun dispatchDrag(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long = 280L) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
 
         try {

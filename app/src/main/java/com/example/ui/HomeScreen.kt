@@ -386,8 +386,90 @@ fun DashboardTab(
             }
         }
 
-        // Native System Mouse & Keyboard Driver Banner (only shown if not using Bluetooth Relay)
-        if (!btBridgeActive && !state.capabilities.systemDriverConnected) {
+        // Android 8 Direct Mode Ready Banner (for API < 28 when no root/ADB/BT relay is active)
+        val isAndroid8OrLower = state.capabilities.apiLevel < Build.VERSION_CODES.P
+        val directModeReady = state.capabilities.overlayPermission &&
+            state.capabilities.accessibilityEnabled &&
+            state.capabilities.imeSelected
+
+        if (isAndroid8OrLower && !btBridgeActive && !state.capabilities.systemDriverConnected) {
+            if (directModeReady) {
+                item {
+                    Surface(
+                        color = NeonEmerald.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, NeonEmerald.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth().testTag("android8_direct_mode_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Android 8 Direct Mode Ready", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "No Root/PC needed: Auto-hidden keyboard, Drag & Drop, and Long-Press Right Click active for Wins 10 Simulator.",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (!state.capabilities.imeSelected) {
+                item {
+                    Surface(
+                        color = TechBlue.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, TechBlue.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth().testTag("ime_setup_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Keyboard, contentDescription = null, tint = CyanPrimary, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Select TouchKey Keyboard", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (state.capabilities.imeEnabled) {
+                                        "Switch input method to TouchKey so keys inject silently without covering the screen."
+                                    } else {
+                                        "Enable TouchKey Keyboard for auto-hidden hardware key input in Wins 10 Simulator."
+                                    },
+                                    color = TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    if (!state.capabilities.imeEnabled) viewModel.openImeSettings(context)
+                                    else viewModel.showImePicker(context)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary, contentColor = Color(0xFF090C12)),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text(if (!state.capabilities.imeEnabled) "Enable" else "Switch", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Native System Mouse & Keyboard Driver Banner (shown on Android 9+ or when Shizuku is already running)
+        if (!btBridgeActive && !state.capabilities.systemDriverConnected && (!isAndroid8OrLower || state.capabilities.shizukuRunning)) {
             item {
                 Surface(
                     color = TechBlue.copy(alpha = 0.14f),
@@ -825,7 +907,7 @@ fun CapabilitiesOverviewCard(
             // Accessibility Status
             CapabilityRow(
                 title = "Accessibility Gestures & Nav",
-                subtitle = if (caps.accessibilityEnabled) "Active: Dispatches clicks, double taps, scroll, Home/Back" else "Disabled: Required for mouse clicks & navigation",
+                subtitle = if (caps.accessibilityEnabled) "Active: Clicks, Drag & Drop, Long-Press Right Click, Scroll" else "Disabled: Required for mouse clicks, drag & right-click",
                 isActive = caps.accessibilityEnabled,
                 actionLabel = if (caps.accessibilityEnabled) "Enabled" else "Enable",
                 onAction = { viewModel.openAccessibilitySettings(context) }
@@ -836,8 +918,8 @@ fun CapabilitiesOverviewCard(
             // IME Status
             CapabilityRow(
                 title = "TouchKey Virtual IME",
-                subtitle = if (caps.imeSelected) "Selected: Full text & keycode injection active" else if (caps.imeEnabled) "Enabled: Switch to TouchKey for direct typing" else "Disabled: Required for global text input",
-                isActive = caps.imeSelected || caps.imeEnabled,
+                subtitle = if (caps.imeSelected) "Selected: Auto-hidden hardware KeyEvents & Arabic typing active" else if (caps.imeEnabled) "Enabled: Switch to TouchKey for silent hardware-style typing" else "Disabled: Required for silent hardware-style typing",
+                isActive = caps.imeSelected,
                 actionLabel = if (!caps.imeEnabled) "Enable IME" else if (!caps.imeSelected) "Switch IME" else "Ready",
                 onAction = {
                     if (!caps.imeEnabled) viewModel.openImeSettings(context)
@@ -880,6 +962,8 @@ fun CapabilitiesOverviewCard(
                     "Connected (${caps.systemDriverMode}): OS-level mouse & hardware keyboard active"
                 } else if (caps.shizukuRunning) {
                     "Shizuku ready — tap Setup to bind privileged driver in 1 tap"
+                } else if (caps.apiLevel < Build.VERSION_CODES.P) {
+                    "Optional: Needs Root or PC USB cable (Android 8 has no Wireless ADB)"
                 } else {
                     "Offline: Connect via Shizuku, Root, or PC ADB for local control"
                 },
