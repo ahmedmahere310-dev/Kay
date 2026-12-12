@@ -696,6 +696,23 @@ fun CapabilitiesOverviewCard(
                 actionLabel = if (caps.overlayPermission) "Configured" else "Grant",
                 onAction = { viewModel.openOverlaySettings(context) }
             )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Hardware Cable Mode for Windows 10 Emulators
+            CapabilityRow(
+                title = "Hardware Cable Mode (Emulators/Games)",
+                subtitle = if (caps.shellHardwareModeEnabled) {
+                    if (caps.isRootMode) "Active (Root): True hardware injection for Windows 10 emulators & games"
+                    else "Active (Shell): Direct OS event injection enabled"
+                } else "Ready: Re-scan or grant root/ADB for physical cable simulation",
+                isActive = caps.shellHardwareModeEnabled,
+                actionLabel = if (caps.shellHardwareModeEnabled) "Active" else "Scan",
+                onAction = {
+                    com.example.input.ShellInputEngine.getOrCreate().detectAndInit()
+                    viewModel.refreshCapabilities()
+                }
+            )
         }
     }
 }
@@ -1065,6 +1082,14 @@ fun SystemGuideTab(
                         icon = Icons.AutoMirrored.Filled.VolumeUp,
                         title = "4. AudioManager & MediaSession",
                         description = "Directly adjusts Android stream volume (Raise, Lower, Toggle Mute) and transmits media playback keys (Play/Pause, Next, Previous)."
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    GuideItem(
+                        icon = Icons.Default.Devices,
+                        title = "5. Direct OS Shell Mode (Windows 10 / Winlator)",
+                        description = "Directly injects system events via /system/bin/input. Simulates a physical hardware keyboard & mouse plugged in via USB OTG cable. Injects raw hardware scancodes and mouse taps recognized directly by Windows 10 emulators (Winlator, Mobox, Termux-X11)."
                     )
                 }
             }

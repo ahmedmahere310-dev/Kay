@@ -4,14 +4,18 @@ import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.example.server.Modifiers
+import java.util.concurrent.ConcurrentHashMap
 
 class TouchKeyInputMethodService : InputMethodService() {
 
@@ -23,6 +27,7 @@ class TouchKeyInputMethodService : InputMethodService() {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val heldKeyEvents = ConcurrentHashMap<Int, Long>()
 
     override fun onCreate() {
         super.onCreate()
@@ -31,7 +36,6 @@ class TouchKeyInputMethodService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        // Render a sleek, minimal status banner view when the keyboard is summoned
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#12161F"))
@@ -43,7 +47,7 @@ class TouchKeyInputMethodService : InputMethodService() {
         }
 
         val title = TextView(this).apply {
-            text = "TOUCHKEY WIRELESS IME"
+            text = "TOUCHKEY HARDWARE-COMPATIBLE IME"
             setTextColor(Color.parseColor("#4DEEEA"))
             textSize = 14f
             gravity = Gravity.CENTER
@@ -51,7 +55,7 @@ class TouchKeyInputMethodService : InputMethodService() {
         }
 
         val subtitle = TextView(this).apply {
-            text = "Receiving wireless keystrokes & text input from browser client"
+            text = "Active — Forwarding hardware key events, hold states & text to active window"
             setTextColor(Color.parseColor("#A0AEC0"))
             textSize = 12f
             gravity = Gravity.CENTER
@@ -68,6 +72,7 @@ class TouchKeyInputMethodService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        releaseAllHeldKeys()
         if (instance == this) {
             instance = null
         }
@@ -92,7 +97,70 @@ class TouchKeyInputMethodService : InputMethodService() {
     }
 
     /**
-     * Sends backspace to delete the character before the cursor.
+     * Sends Key Down with modifier flags and tracks downTime for proper hold duration.
+     * Essential for Windows 10 emulators, WASD game controls, and shortcut combinations.
+     */
+    fun sendKeyDown(keyCode: Int, modifiers: Modifiers = Modifiers()): Boolean {
+        return try {
+            val now = SystemClock.uptimeMillis()
+            heldKeyEvents[keyCode] = now
+            val metaState = buildMetaState(modifiers)
+
+            mainHandler.post {
+                val ic = currentInputConnection
+                val downEvent = KeyEvent(
+                    now,
+                    now,
+                    KeyEvent.ACTION_DOWN,
+                    keyCode,
+                    0,
+                    metaState,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD,
+                    0,
+                    KeyEvent.FLAG_FROM_SYSTEM
+                )
+                ic?.sendKeyEvent(downEvent)
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to send key down $keyCode", e)
+            false
+        }
+    }
+
+    /**
+     * Sends Key Up with corresponding downTime so the system registers authentic key release.
+     */
+    fun sendKeyUp(keyCode: Int, modifiers: Modifiers = Modifiers()): Boolean {
+        return try {
+            val downTime = heldKeyEvents.remove(keyCode) ?: SystemClock.uptimeMillis()
+            val eventTime = SystemClock.uptimeMillis()
+            val metaState = buildMetaState(modifiers)
+
+            mainHandler.post {
+                val ic = currentInputConnection
+                val upEvent = KeyEvent(
+                    downTime,
+                    eventTime,
+                    KeyEvent.ACTION_UP,
+                    keyCode,
+                    0,
+                    metaState,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD,
+                    0,
+                    KeyEvent.FLAG_FROM_SYSTEM
+                )
+                ic?.sendKeyEvent(upEvent)
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to send key up $keyCode", e)
+            false
+        }
+    }
+
+    /**
+     * Sends backspace to delete character before cursor.
      */
     fun sendBackspace(): Boolean {
         return try {
@@ -112,6 +180,7 @@ class TouchKeyInputMethodService : InputMethodService() {
      */
     fun sendEnter(): Boolean {
         return try {
+            val now = SystemClock.uptimeMillis()
             mainHandler.post {
                 val ic = currentInputConnection
                 val editorInfo = currentInputEditorInfo
@@ -119,8 +188,8 @@ class TouchKeyInputMethodService : InputMethodService() {
                     val action = editorInfo.imeOptions and EditorInfo.IME_MASK_ACTION
                     ic?.performEditorAction(action)
                 } else {
-                    ic?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-                    ic?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                    ic?.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM))
+                    ic?.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM))
                 }
             }
             true
@@ -130,20 +199,20 @@ class TouchKeyInputMethodService : InputMethodService() {
         }
     }
 
-    /**
-     * Dispatches key down and key up via InputConnection.
-     */
-    fun sendKeyCode(keyCode: Int): Boolean {
-        return try {
-            mainHandler.post {
-                val ic = currentInputConnection
-                ic?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-                ic?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-            }
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to send key code $keyCode", e)
-            false
+    fun releaseAllHeldKeys() {
+        val keys = heldKeyEvents.keys.toList()
+        for (k in keys) {
+            sendKeyUp(k)
         }
+        heldKeyEvents.clear()
+    }
+
+    private fun buildMetaState(m: Modifiers): Int {
+        var meta = 0
+        if (m.ctrl) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        if (m.alt) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+        if (m.shift) meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        if (m.meta) meta = meta or KeyEvent.META_META_ON or KeyEvent.META_META_LEFT_ON
+        return meta
     }
 }

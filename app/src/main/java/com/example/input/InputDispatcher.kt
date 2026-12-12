@@ -92,10 +92,18 @@ class InputDispatcher(private val context: Context) {
         }
     }
 
+    val shellEngine = ShellInputEngine.getOrCreate()
+
     private fun handleKeyDown(event: InboundEvent.KeyDown) {
         val androidKeyCode = KeycodeMapper.toAndroidKeyCode(event.code)
         log("KEY_DOWN", event.key.ifBlank { event.code }, "Code: ${event.code} (Android: $androidKeyCode)")
 
+        // 1. Hardware Cable Simulation via Shell Engine
+        if (shellEngine.isEnabled && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
+            shellEngine.sendKeyevent(androidKeyCode)
+        }
+
+        // 2. Hardware-compatible IME Key Down
         val ime = TouchKeyInputMethodService.instance
         if (ime != null) {
             if (event.code == "Backspace") {
@@ -105,7 +113,7 @@ class InputDispatcher(private val context: Context) {
                 ime.sendEnter()
                 return
             } else if (androidKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
-                ime.sendKeyCode(androidKeyCode)
+                ime.sendKeyDown(androidKeyCode, event.modifiers)
                 return
             }
         }
@@ -117,28 +125,39 @@ class InputDispatcher(private val context: Context) {
     }
 
     private fun handleKeyUp(event: InboundEvent.KeyUp) {
+        val androidKeyCode = KeycodeMapper.toAndroidKeyCode(event.code)
         log("KEY_UP", event.key.ifBlank { event.code }, "Code: ${event.code}")
+
+        val ime = TouchKeyInputMethodService.instance
+        if (ime != null && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
+            ime.sendKeyUp(androidKeyCode, event.modifiers)
+        }
     }
 
     fun handleTextInput(text: String) {
         if (text.isEmpty()) return
         log("TEXT", text, "Length: ${text.length}")
 
-        // 1. Try active InputMethodService
+        // 1. Hardware shell input text
+        if (shellEngine.isEnabled) {
+            shellEngine.sendText(text)
+        }
+
+        // 2. Try active InputMethodService
         val ime = TouchKeyInputMethodService.instance
         if (ime != null) {
             ime.commitText(text)
             return
         }
 
-        // 2. Try active AccessibilityService
+        // 3. Try active AccessibilityService
         val a11y = TouchKeyAccessibilityService.instance
         if (a11y != null) {
             val injected = a11y.injectTextIntoFocused(text)
             if (injected) return
         }
 
-        // 3. Fallback: Copy to clipboard so user can instantly paste
+        // 4. Fallback: Copy to clipboard so user can instantly paste
         mainHandler.post {
             try {
                 val clip = ClipData.newPlainText("TouchKey Input", text)
@@ -160,20 +179,26 @@ class InputDispatcher(private val context: Context) {
 
         log("CLICK", "$button $action", "Coordinates: (${curX.toInt()}, ${curY.toInt()})")
 
+        // 1. Hardware shell tap
+        if (shellEngine.isEnabled && button == "left") {
+            shellEngine.sendTap(curX, curY)
+        }
+
+        // 2. Accessibility tap
         val a11y = TouchKeyAccessibilityService.instance
         if (a11y != null) {
             when (action) {
                 "double" -> a11y.dispatchDoubleTap(curX, curY)
                 "click", "down" -> {
                     if (button == "right") {
-                        // On Android, right-click naturally maps to Back or Context Menu
+                        // On Android / Windows emulators, right-click naturally maps to Back or Context Menu
                         a11y.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
                     } else {
                         a11y.dispatchTap(curX, curY)
                     }
                 }
             }
-        } else {
+        } else if (!shellEngine.isEnabled) {
             log("WARNING", "Accessibility disabled", "Enable TouchKey in Accessibility Settings to allow clicks")
         }
     }
@@ -183,10 +208,14 @@ class InputDispatcher(private val context: Context) {
         val curY = pointerManager.cursorY
         log("SCROLL", "dx: ${dx.toInt()}, dy: ${dy.toInt()}", "at (${curX.toInt()}, ${curY.toInt()})")
 
+        if (shellEngine.isEnabled) {
+            shellEngine.sendSwipe(curX, curY, curX - dx * 3f, curY - dy * 3f, 100L)
+        }
+
         val a11y = TouchKeyAccessibilityService.instance
         if (a11y != null) {
             a11y.dispatchScroll(curX, curY, dx * 3f, dy * 3f)
-        } else {
+        } else if (!shellEngine.isEnabled) {
             log("WARNING", "Accessibility disabled", "Enable TouchKey in Accessibility Settings to allow scroll")
         }
     }

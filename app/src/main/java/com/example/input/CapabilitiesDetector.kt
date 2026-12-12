@@ -16,6 +16,8 @@ data class HostCapabilities(
     val imeEnabled: Boolean,
     val imeSelected: Boolean,
     val overlayPermission: Boolean,
+    val shellHardwareModeEnabled: Boolean = false,
+    val isRootMode: Boolean = false,
     val audioControlSupported: Boolean = true,
     val gestureInjectionSupported: Boolean = true, // API 24+
     val androidVersion: String = Build.VERSION.RELEASE,
@@ -28,6 +30,8 @@ data class HostCapabilities(
             "ime" to imeEnabled,
             "imeSelected" to imeSelected,
             "overlay" to overlayPermission,
+            "hardwareMode" to shellHardwareModeEnabled,
+            "root" to isRootMode,
             "audio" to audioControlSupported,
             "gestures" to gestureInjectionSupported
         )
@@ -44,12 +48,15 @@ object CapabilitiesDetector {
         } else {
             true
         }
+        val shell = ShellInputEngine.getOrCreate()
 
         return HostCapabilities(
             accessibilityEnabled = accessibilityEnabled,
             imeEnabled = imeEnabled || TouchKeyInputMethodService.instance != null,
             imeSelected = imeSelected,
             overlayPermission = overlayPerm,
+            shellHardwareModeEnabled = shell.isEnabled,
+            isRootMode = shell.isRootMode,
             audioControlSupported = true,
             gestureInjectionSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
         )
