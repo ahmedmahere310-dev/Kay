@@ -53,4 +53,23 @@ class ExampleUnitTest {
         val plainUrl = NetworkUtils.buildServerUrl("192.168.1.10", 8080, null)
         assertEquals("http://192.168.1.10:8080", plainUrl)
     }
+
+    @Test
+    fun testHidKeycodeMapper() {
+        assertEquals(0x04.toByte(), com.example.bluetooth.HidKeycodeMapper.toHidUsage("KeyA"))
+        assertEquals(0x28.toByte(), com.example.bluetooth.HidKeycodeMapper.toHidUsage("Enter"))
+        assertEquals(0x2A.toByte(), com.example.bluetooth.HidKeycodeMapper.toHidUsage("Backspace"))
+        assertEquals(0x3A.toByte(), com.example.bluetooth.HidKeycodeMapper.toHidUsage("F1"))
+
+        val mod = com.example.bluetooth.HidKeycodeMapper.modifierMask(
+            com.example.server.Modifiers(ctrl = true, shift = true)
+        )
+        assertEquals(0x03, mod)
+
+        val upperA = com.example.bluetooth.HidKeycodeMapper.asciiToHidKey('A')
+        assertEquals(Pair(0x02.toByte(), 0x04.toByte()), upperA)
+        val lowerA = com.example.bluetooth.HidKeycodeMapper.asciiToHidKey('a')
+        assertEquals(Pair(0x00.toByte(), 0x04.toByte()), lowerA)
+        assertTrue(com.example.bluetooth.BluetoothHidBridge.COMBO_HID_DESCRIPTOR.isNotEmpty())
+    }
 }

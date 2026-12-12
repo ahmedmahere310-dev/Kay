@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
+import com.example.bluetooth.BluetoothHidBridge
 import com.example.server.InboundEvent
 import com.example.service.PointerOverlayManager
 import com.example.service.TouchKeyAccessibilityService
@@ -41,6 +42,7 @@ class InputDispatcher(private val context: Context) {
 
     val pointerManager = PointerOverlayManager(context)
     val systemDriver = SystemDriverClient(context)
+    val bluetoothHidBridge = BluetoothHidBridge.getInstance(context)
 
     // Observable event logs for host UI
     private val _eventLogs = MutableStateFlow<List<ActivityLogEntry>>(emptyList())
@@ -51,7 +53,7 @@ class InputDispatcher(private val context: Context) {
     var showPointerOverlay: Boolean = true
         set(value) {
             field = value
-            if (value) {
+            if (value && !bluetoothHidBridge.isConnectedToHost) {
                 pointerManager.showOverlay()
             } else {
                 pointerManager.hideOverlay()
@@ -59,7 +61,7 @@ class InputDispatcher(private val context: Context) {
         }
 
     init {
-        if (showPointerOverlay) {
+        if (showPointerOverlay && !bluetoothHidBridge.isConnectedToHost) {
             pointerManager.showOverlay()
         }
     }
@@ -98,6 +100,12 @@ class InputDispatcher(private val context: Context) {
     private fun handleKeyDown(event: InboundEvent.KeyDown) {
         val androidKeyCode = KeycodeMapper.toAndroidKeyCode(event.code)
         log("KEY_DOWN", event.key.ifBlank { event.code }, "Code: ${event.code} (Android: $androidKeyCode)")
+
+        // 0. Bluetooth HID Relay Mode (Bridge Phone -> Target Tablet over Bluetooth)
+        if (bluetoothHidBridge.isConnectedToHost) {
+            bluetoothHidBridge.sendKeyDown(event.code, event.modifiers)
+            return
+        }
 
         val hasModifier = event.modifiers.ctrl || event.modifiers.alt || event.modifiers.meta
         val isNonAscii = event.key.length == 1 && event.key[0].code > 127
@@ -182,6 +190,11 @@ class InputDispatcher(private val context: Context) {
         val androidKeyCode = KeycodeMapper.toAndroidKeyCode(event.code)
         log("KEY_UP", event.key.ifBlank { event.code }, "Code: ${event.code}")
 
+        if (bluetoothHidBridge.isConnectedToHost) {
+            bluetoothHidBridge.sendKeyUp(event.code, event.modifiers)
+            return
+        }
+
         if (systemDriver.isConnected && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
             systemDriver.sendKey(isDown = false, keyCode = androidKeyCode, modifiers = event.modifiers)
             return
@@ -196,6 +209,11 @@ class InputDispatcher(private val context: Context) {
     fun handleTextInput(text: String) {
         if (text.isEmpty()) return
         log("TEXT", text, "Length: ${text.length}")
+
+        if (bluetoothHidBridge.isConnectedToHost) {
+            bluetoothHidBridge.sendAsciiText(text)
+            return
+        }
 
         val isAscii = text.all { it.code <= 127 }
         if (systemDriver.isConnected && isAscii) {
@@ -233,6 +251,14 @@ class InputDispatcher(private val context: Context) {
     }
 
     private fun handleMouseMove(dx: Float, dy: Float) {
+        if (bluetoothHidBridge.isConnectedToHost) {
+            if (pointerManager.isOverlayAttached) {
+                pointerManager.hideOverlay()
+            }
+            bluetoothHidBridge.sendMouseMove(dx * pointerSensitivity, dy * pointerSensitivity)
+            return
+        }
+
         pointerManager.moveBy(dx, dy, pointerSensitivity)
         if (systemDriver.isConnected) {
             systemDriver.sendMouseMoveTo(pointerManager.cursorX, pointerManager.cursorY)
@@ -240,6 +266,12 @@ class InputDispatcher(private val context: Context) {
     }
 
     private fun handleMouseClick(button: String, action: String) {
+        if (bluetoothHidBridge.isConnectedToHost) {
+            log("BT_CLICK", "$button $action", "Bluetooth HID -> ${bluetoothHidBridge.state.value.connectedDeviceName ?: "Target"}")
+            bluetoothHidBridge.sendMouseClick(button, action)
+            return
+        }
+
         pointerManager.triggerClickAnimation()
         val curX = pointerManager.cursorX
         val curY = pointerManager.cursorY
@@ -277,6 +309,12 @@ class InputDispatcher(private val context: Context) {
     }
 
     private fun handleMouseScroll(dx: Float, dy: Float) {
+        if (bluetoothHidBridge.isConnectedToHost) {
+            log("BT_SCROLL", "dy: ${dy.toInt()}", "Bluetooth HID")
+            bluetoothHidBridge.sendMouseScroll(dy)
+            return
+        }
+
         val curX = pointerManager.cursorX
         val curY = pointerManager.cursorY
 
@@ -302,6 +340,9 @@ class InputDispatcher(private val context: Context) {
 
     private fun handleTouchbar(action: String) {
         log("TOUCHBAR", action.uppercase())
+        if (bluetoothHidBridge.isConnectedToHost && bluetoothHidBridge.sendTouchbarAction(action)) {
+            return
+        }
         val a11y = TouchKeyAccessibilityService.instance
 
         when (action) {
@@ -370,6 +411,7 @@ class InputDispatcher(private val context: Context) {
     }
 
     fun releaseAllHeldKeys() {
+        bluetoothHidBridge.releaseAll()
         systemDriver.releaseAll()
         TouchKeyInputMethodService.instance?.releaseAllHeldKeys()
         log("SYSTEM", "Release all held keys", "Client disconnected / blur")

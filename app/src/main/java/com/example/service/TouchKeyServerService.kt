@@ -140,7 +140,7 @@ class TouchKeyServerService : Service() {
         }
 
         _isServerRunning.value = true
-        if (inputDispatcher.showPointerOverlay) {
+        if (inputDispatcher.showPointerOverlay && !inputDispatcher.bluetoothHidBridge.isConnectedToHost) {
             inputDispatcher.pointerManager.showOverlay()
         }
         inputDispatcher.systemDriver.connectAsync()

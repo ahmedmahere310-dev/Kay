@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.bluetooth.BluetoothBridgeState
+import com.example.bluetooth.BluetoothHidBridge
 import com.example.input.ActivityLogEntry
 import com.example.input.CapabilitiesDetector
 import com.example.input.HostCapabilities
@@ -39,6 +41,7 @@ data class TouchKeyUiState(
     val pointerSensitivity: Float = 1.0f,
     val isQrExpanded: Boolean = false,
     val isDriverDialogVisible: Boolean = false,
+    val isBtBridgeDialogVisible: Boolean = false,
     val adbActivationCommand: String = "",
     val currentTab: Int = 0 // 0: Dashboard, 1: Live Logs, 2: System & Guide
 )
@@ -47,6 +50,9 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
 
     private val _uiState = MutableStateFlow(TouchKeyUiState())
     val uiState: StateFlow<TouchKeyUiState> = _uiState.asStateFlow()
+
+    private val btBridge = BluetoothHidBridge.getInstance(application)
+    val btBridgeState: StateFlow<BluetoothBridgeState> = btBridge.state
 
     private var probeDriver: SystemDriverClient? = null
 
@@ -67,6 +73,7 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
     fun refreshCapabilities() {
         val srv = TouchKeyServerService.instance
         val driver = activeDriver()
+        btBridge.refreshStatus()
         var caps = CapabilitiesDetector.check(getApplication())
         if (srv == null) {
             caps = caps.copy(
@@ -182,6 +189,33 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
     fun setDriverDialogVisible(visible: Boolean) {
         refreshCapabilities()
         _uiState.value = _uiState.value.copy(isDriverDialogVisible = visible)
+    }
+
+    fun setBtBridgeDialogVisible(visible: Boolean) {
+        btBridge.refreshStatus()
+        _uiState.value = _uiState.value.copy(isBtBridgeDialogVisible = visible)
+    }
+
+    fun startBluetoothBridge() {
+        btBridge.startBridge()
+        refreshCapabilities()
+    }
+
+    fun stopBluetoothBridge() {
+        btBridge.stopBridge()
+        refreshCapabilities()
+    }
+
+    fun refreshBluetoothStatus() {
+        btBridge.refreshStatus()
+    }
+
+    fun connectBluetoothTarget(address: String) {
+        btBridge.connectToDevice(address)
+    }
+
+    fun disconnectBluetoothTarget() {
+        btBridge.disconnectDevice()
     }
 
     fun connectViaShizuku(onComplete: (Boolean, String) -> Unit = { _, _ -> }) {

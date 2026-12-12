@@ -1,10 +1,15 @@
 package com.example.ui
 
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
@@ -30,6 +35,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Accessibility
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -102,6 +109,7 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun HomeScreen(viewModel: TouchKeyViewModel) {
     val state by viewModel.uiState.collectAsState()
+    val btState by viewModel.btBridgeState.collectAsState()
     val context = LocalContext.current
 
     Scaffold(
@@ -186,7 +194,7 @@ fun HomeScreen(viewModel: TouchKeyViewModel) {
             }
 
             when (state.currentTab) {
-                0 -> DashboardTab(state = state, viewModel = viewModel, context = context)
+                0 -> DashboardTab(state = state, btBridgeActive = btState.isConnected, btConnectedName = btState.connectedDeviceName, viewModel = viewModel, context = context)
                 1 -> LiveLogsTab(state = state, onClearLogs = { viewModel.clearLogs() })
                 2 -> SystemGuideTab(state = state, viewModel = viewModel, context = context)
             }
@@ -271,11 +279,23 @@ fun HomeScreen(viewModel: TouchKeyViewModel) {
             onDismiss = { viewModel.setDriverDialogVisible(false) }
         )
     }
+
+    // Bluetooth HID Bridge (Relay Mode) Setup Dialog
+    if (state.isBtBridgeDialogVisible) {
+        BluetoothBridgeSetupDialog(
+            btState = btState,
+            viewModel = viewModel,
+            context = context,
+            onDismiss = { viewModel.setBtBridgeDialogVisible(false) }
+        )
+    }
 }
 
 @Composable
 fun DashboardTab(
     state: TouchKeyUiState,
+    btBridgeActive: Boolean,
+    btConnectedName: String?,
     viewModel: TouchKeyViewModel,
     context: Context
 ) {
@@ -284,8 +304,90 @@ fun DashboardTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Native System Mouse & Keyboard Driver Banner (Shizuku / Cable Mode)
-        if (!state.capabilities.systemDriverConnected) {
+        // Bluetooth HID Bridge Relay Active Banner (or quick setup on Android 9+)
+        if (btBridgeActive) {
+            item {
+                Surface(
+                    color = NeonEmerald.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, NeonEmerald.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth().testTag("bt_bridge_active_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.BluetoothConnected, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Bluetooth Relay Active", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Forwarding Wi-Fi keyboard & mouse to ${btConnectedName ?: "Target Tablet"} as physical Bluetooth HID.",
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = { viewModel.setBtBridgeDialogVisible(true) },
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, NeonEmerald),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = NeonEmerald),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("Manage", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        } else if (state.capabilities.btBridgeSupported) {
+            item {
+                Surface(
+                    color = TechBlue.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, TechBlue.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth().testTag("bt_bridge_setup_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Bluetooth, contentDescription = null, tint = CyanPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Bluetooth Relay Mode (Wi-Fi -> BT)", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Use this phone as a Wi-Fi-to-Bluetooth Keyboard & Mouse bridge for your Android 8 tablet (no Root/ADB needed).",
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { viewModel.setBtBridgeDialogVisible(true) },
+                            colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary, contentColor = Color(0xFF090C12)),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("Connect BT", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Native System Mouse & Keyboard Driver Banner (only shown if not using Bluetooth Relay)
+        if (!btBridgeActive && !state.capabilities.systemDriverConnected) {
             item {
                 Surface(
                     color = TechBlue.copy(alpha = 0.14f),
@@ -330,8 +432,8 @@ fun DashboardTab(
             }
         }
 
-        // Pointer Overlay Permission Alert Banner (required on Android 8 so synchronized cursor arrow is visible)
-        if (!state.capabilities.overlayPermission) {
+        // Pointer Overlay Permission Alert Banner (not needed when this phone is acting as a Bluetooth Relay)
+        if (!btBridgeActive && !state.capabilities.overlayPermission) {
             item {
                 Surface(
                     color = AmberWarning.copy(alpha = 0.12f),
@@ -368,8 +470,8 @@ fun DashboardTab(
             }
         }
 
-        // Accessibility Service Alert Banner
-        if (!state.capabilities.accessibilityEnabled) {
+        // Accessibility Service Alert Banner (not needed when this phone is acting as a Bluetooth Relay)
+        if (!btBridgeActive && !state.capabilities.accessibilityEnabled) {
             item {
                 Surface(
                     color = CyanGlow,
@@ -756,6 +858,21 @@ fun CapabilitiesOverviewCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // Bluetooth HID Bridge Mode (3-device Wi-Fi -> Bluetooth Relay)
+            CapabilityRow(
+                title = "Bluetooth HID Relay (Wi-Fi -> BT)",
+                subtitle = when {
+                    caps.btBridgeActive -> "Connected to ${caps.btConnectedDeviceName ?: "Target"}: Real Bluetooth mouse & keyboard"
+                    caps.btBridgeSupported -> "Ready: Pair this phone via Bluetooth to control target tablet with zero apps/root"
+                    else -> "Requires Android 9+ on the Relay Phone (this device is API ${caps.apiLevel})"
+                },
+                isActive = caps.btBridgeActive,
+                actionLabel = if (caps.btBridgeActive) "Connected" else if (caps.btBridgeSupported) "Pair / Setup" else "API 28+",
+                onAction = { viewModel.setBtBridgeDialogVisible(true) }
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             // Native System Mouse & Keyboard Driver (Shizuku / Root / PC ADB)
             CapabilityRow(
                 title = "System Mouse & Keyboard (Cable Mode)",
@@ -764,7 +881,7 @@ fun CapabilitiesOverviewCard(
                 } else if (caps.shizukuRunning) {
                     "Shizuku ready — tap Setup to bind privileged driver in 1 tap"
                 } else {
-                    "Offline: Connect via Shizuku, Root, or PC ADB for Wins 10 Simulator & hardware keys"
+                    "Offline: Connect via Shizuku, Root, or PC ADB for local control"
                 },
                 isActive = caps.systemDriverConnected,
                 actionLabel = if (caps.systemDriverConnected) caps.systemDriverMode else "Setup",
@@ -1144,9 +1261,17 @@ fun SystemGuideTab(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     GuideItem(
+                        icon = Icons.Default.Bluetooth,
+                        title = "5. Bluetooth HID Relay Mode (3-Device Bridge)",
+                        description = "Run TouchKey on an Android 9+ Relay Phone, pair it via Bluetooth with your target Android 8 tablet, and open TouchKey's Wi-Fi web client on your controller tablet. All mouse & keyboard inputs arrive as a real physical Bluetooth mouse & keyboard—zero root or ADB needed on the target tablet."
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    GuideItem(
                         icon = Icons.Default.Usb,
-                        title = "5. Shizuku & Native System Driver",
-                        description = "Connects via Shizuku UserService (UID 2000) or PC ADB/Root to inject authentic SOURCE_MOUSE and SOURCE_KEYBOARD events into Android's InputManager—synchronized 1:1 with the floating cursor arrow for Wins 10 Simulator and emulators on Android 8+."
+                        title = "6. Shizuku & Native System Driver",
+                        description = "For direct local control on the same device: connects via Shizuku UserService (UID 2000) or PC ADB/Root to inject SOURCE_MOUSE and SOURCE_KEYBOARD events into InputManager."
                     )
                 }
             }
@@ -1407,6 +1532,265 @@ fun SystemDriverSetupDialog(
                     ) {
                         Text("Close", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BluetoothBridgeSetupDialog(
+    btState: com.example.bluetooth.BluetoothBridgeState,
+    viewModel: TouchKeyViewModel,
+    context: Context,
+    onDismiss: () -> Unit
+) {
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        viewModel.refreshBluetoothStatus()
+        val allGranted = results.values.all { it }
+        if (allGranted) {
+            viewModel.startBluetoothBridge()
+            Toast.makeText(context, "Bluetooth HID Bridge enabled!", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Nearby Devices permission is required for Bluetooth HID.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val requestBtPermissions: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.BLUETOOTH_ADVERTISE
+                )
+            )
+        } else {
+            viewModel.startBluetoothBridge()
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = DarkCard,
+            border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+            modifier = Modifier.fillMaxWidth().testTag("bt_bridge_dialog")
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = if (btState.isConnected) Icons.Default.BluetoothConnected else Icons.Default.Bluetooth,
+                        contentDescription = null,
+                        tint = if (btState.isConnected) NeonEmerald else CyanPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Bluetooth HID Relay Bridge",
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        fontSize = 16.sp
+                    )
+                }
+
+                // Live status box
+                Surface(
+                    color = if (btState.isConnected) NeonEmerald.copy(alpha = 0.14f) else DarkDeck,
+                    shape = RoundedCornerShape(8.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (btState.isConnected) NeonEmerald.copy(alpha = 0.5f) else DarkBorder
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            text = btState.statusMessage,
+                            color = if (btState.isConnected) NeonEmerald else TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "1) Enable Bridge here  2) Pair with your Android 8 target tablet via Bluetooth  3) Open Wi-Fi server URL on your keyboard tablet.",
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                if (!btState.isSupported) {
+                    Text(
+                        text = "Bluetooth HID Device API requires Android 9 (API 28) or newer on this Relay device.",
+                        color = AmberWarning,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                } else {
+                    // Enable / Disable Bridge button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                if (!btState.hasPermissions) {
+                                    requestBtPermissions()
+                                } else if (!btState.isBluetoothEnabled) {
+                                    try {
+                                        context.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).apply {
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                        })
+                                    } catch (_: Throwable) {}
+                                } else if (!btState.isEnabled) {
+                                    viewModel.startBluetoothBridge()
+                                } else {
+                                    viewModel.stopBluetoothBridge()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (btState.isEnabled) CoralRed else CyanPrimary,
+                                contentColor = Color(0xFF090C12)
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).testTag("toggle_bt_bridge_button")
+                        ) {
+                            Text(
+                                text = when {
+                                    !btState.hasPermissions -> "Grant BT Permission"
+                                    !btState.isBluetoothEnabled -> "Turn On Bluetooth"
+                                    btState.isEnabled -> "Stop Bridge"
+                                    else -> "Start BT Bridge"
+                                },
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (!btState.hasPermissions) {
+                                    requestBtPermissions()
+                                } else {
+                                    if (!btState.isEnabled) {
+                                        viewModel.startBluetoothBridge()
+                                    }
+                                    try {
+                                        val intent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
+                                            putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                        }
+                                        context.startActivity(intent)
+                                    } catch (t: Throwable) {
+                                        Toast.makeText(context, "Open Bluetooth settings to pair", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CyanPrimary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = CyanPrimary),
+                            modifier = Modifier.weight(1f).testTag("bt_discoverable_button")
+                        ) {
+                            Text("Make Visible (120s)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+
+                    // Paired Devices list
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "PAIRED TARGET DEVICES (${btState.pairedDevices.size})",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(
+                            onClick = { viewModel.refreshBluetoothStatus() },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh paired devices", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                        }
+                    }
+
+                    if (btState.pairedDevices.isEmpty()) {
+                        Surface(
+                            color = DarkDeck,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "No paired devices found. Tap 'Make Visible (120s)' and pair from your Android 8 tablet's Bluetooth settings.",
+                                color = TextMuted,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            btState.pairedDevices.take(5).forEach { dev ->
+                                val isThisConnected = btState.isConnected && btState.connectedDeviceAddress == dev.address
+                                Surface(
+                                    color = DarkDeck,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        if (isThisConnected) NeonEmerald else DarkBorder
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(dev.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            Text(dev.address, color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (isThisConnected) {
+                                                    viewModel.disconnectBluetoothTarget()
+                                                } else {
+                                                    if (!btState.isEnabled) {
+                                                        viewModel.startBluetoothBridge()
+                                                    }
+                                                    viewModel.connectBluetoothTarget(dev.address)
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (isThisConnected) CoralRed else CyanPrimary),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = if (isThisConnected) CoralRed else CyanPrimary),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(30.dp)
+                                        ) {
+                                            Text(if (isThisConnected) "Disconnect" else "Connect", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = DarkDeck, contentColor = TextPrimary),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Close", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
+import com.example.bluetooth.BluetoothHidBridge
 import com.example.service.TouchKeyAccessibilityService
 import com.example.service.TouchKeyInputMethodService
 import com.example.service.TouchKeyServerService
@@ -18,6 +19,9 @@ data class HostCapabilities(
     val imeEnabled: Boolean,
     val imeSelected: Boolean,
     val overlayPermission: Boolean,
+    val btBridgeSupported: Boolean = false,
+    val btBridgeActive: Boolean = false,
+    val btConnectedDeviceName: String? = null,
     val shizukuInstalled: Boolean = false,
     val shizukuRunning: Boolean = false,
     val shizukuPermissionGranted: Boolean = false,
@@ -37,6 +41,7 @@ data class HostCapabilities(
             "ime" to imeEnabled,
             "imeSelected" to imeSelected,
             "overlay" to overlayPermission,
+            "btBridgeActive" to btBridgeActive,
             "shizukuRunning" to shizukuRunning,
             "systemDriver" to systemDriverConnected,
             "hardwareMode" to shellHardwareModeEnabled,
@@ -61,6 +66,8 @@ object CapabilitiesDetector {
         }
         val shell = ShellInputEngine.getOrCreate()
         val sysDriver = TouchKeyServerService.instance?.inputDispatcher?.systemDriver
+        val btBridge = BluetoothHidBridge.getInstance(context)
+        val btState = btBridge.state.value
 
         val shizukuInstalled = sysDriver?.isShizukuInstalled() ?: isPackageInstalled(context, SHIZUKU_PACKAGE)
         val shizukuRunning = sysDriver?.isShizukuRunning() ?: safePingShizuku()
@@ -71,6 +78,9 @@ object CapabilitiesDetector {
             imeEnabled = imeEnabled || TouchKeyInputMethodService.instance != null,
             imeSelected = imeSelected,
             overlayPermission = overlayPerm,
+            btBridgeSupported = btBridge.isSupported(),
+            btBridgeActive = btBridge.isConnectedToHost,
+            btConnectedDeviceName = btState.connectedDeviceName,
             shizukuInstalled = shizukuInstalled,
             shizukuRunning = shizukuRunning,
             shizukuPermissionGranted = shizukuPermission,
