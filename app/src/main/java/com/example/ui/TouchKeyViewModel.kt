@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.input.ActivityLogEntry
 import com.example.input.CapabilitiesDetector
 import com.example.input.HostCapabilities
+import com.example.input.SystemDriverClient
 import com.example.server.ConnectedClient
 import com.example.server.NetworkUtils
 import com.example.service.TouchKeyServerService
@@ -39,7 +40,6 @@ data class TouchKeyUiState(
     val isQrExpanded: Boolean = false,
     val isDriverDialogVisible: Boolean = false,
     val adbActivationCommand: String = "",
-    val localShellCommand: String = "",
     val currentTab: Int = 0 // 0: Dashboard, 1: Live Logs, 2: System & Guide
 )
 
@@ -48,20 +48,19 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(TouchKeyUiState())
     val uiState: StateFlow<TouchKeyUiState> = _uiState.asStateFlow()
 
-    private var probeDriver: com.example.input.SystemDriverClient? = null
+    private var probeDriver: SystemDriverClient? = null
 
     init {
-        val driver = com.example.input.SystemDriverClient(application)
+        val driver = SystemDriverClient(application)
         probeDriver = driver
         _uiState.value = _uiState.value.copy(
-            adbActivationCommand = driver.getAdbActivationCommand(),
-            localShellCommand = driver.getLocalShellActivationCommand()
+            adbActivationCommand = driver.getAdbActivationCommand()
         )
         refreshCapabilities()
         startPeriodicSync()
     }
 
-    private fun activeDriver(): com.example.input.SystemDriverClient {
+    private fun activeDriver(): SystemDriverClient {
         return TouchKeyServerService.instance?.inputDispatcher?.systemDriver ?: probeDriver!!
     }
 
@@ -71,10 +70,13 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
         var caps = CapabilitiesDetector.check(getApplication())
         if (srv == null) {
             caps = caps.copy(
+                shizukuInstalled = driver.isShizukuInstalled(),
+                shizukuRunning = driver.isShizukuRunning(),
+                shizukuPermissionGranted = driver.hasShizukuPermission(),
                 systemDriverConnected = driver.isConnected,
                 systemDriverMode = driver.driverMode,
                 shellHardwareModeEnabled = caps.shellHardwareModeEnabled || driver.isConnected,
-                isRootMode = caps.isRootMode || driver.driverMode == "ROOT"
+                isRootMode = caps.isRootMode || driver.driverMode == "ROOT" || driver.driverMode == "SHIZUKU_ROOT"
             )
         }
         val ip = NetworkUtils.getLocalIpAddress()
@@ -178,16 +180,39 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setDriverDialogVisible(visible: Boolean) {
+        refreshCapabilities()
         _uiState.value = _uiState.value.copy(isDriverDialogVisible = visible)
+    }
+
+    fun connectViaShizuku(onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
+        val driver = activeDriver()
+        driver.connectViaShizuku { success, status ->
+            if (success) {
+                TouchKeyServerService.instance?.inputDispatcher?.systemDriver?.let { srvDriver ->
+                    if (srvDriver !== driver) {
+                        srvDriver.connectAsync { _, _ -> }
+                    }
+                }
+            }
+            viewModelScope.launch {
+                refreshCapabilities()
+                onComplete(success, status)
+            }
+        }
+    }
+
+    fun openShizukuApp(): Boolean {
+        return activeDriver().openShizukuApp()
     }
 
     fun tryRootSystemDriver(onComplete: (Boolean) -> Unit = {}) {
         val driver = activeDriver()
         driver.tryRootAutoStart { success, _ ->
             if (success) {
-                TouchKeyServerService.instance?.inputDispatcher?.let {
-                    it.systemDriver.connectAsync { _, _ -> }
-                    it.pointerManager.hideOverlay()
+                TouchKeyServerService.instance?.inputDispatcher?.systemDriver?.let { srvDriver ->
+                    if (srvDriver !== driver) {
+                        srvDriver.connectAsync { _, _ -> }
+                    }
                 }
             }
             viewModelScope.launch {
@@ -201,9 +226,10 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
         val driver = activeDriver()
         driver.connectAsync { success, _ ->
             if (success) {
-                TouchKeyServerService.instance?.inputDispatcher?.let {
-                    it.systemDriver.connectAsync { _, _ -> }
-                    it.pointerManager.hideOverlay()
+                TouchKeyServerService.instance?.inputDispatcher?.systemDriver?.let { srvDriver ->
+                    if (srvDriver !== driver) {
+                        srvDriver.connectAsync { _, _ -> }
+                    }
                 }
             }
             viewModelScope.launch {

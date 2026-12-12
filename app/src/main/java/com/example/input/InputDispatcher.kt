@@ -51,7 +51,7 @@ class InputDispatcher(private val context: Context) {
     var showPointerOverlay: Boolean = true
         set(value) {
             field = value
-            if (value && !systemDriver.isConnected) {
+            if (value) {
                 pointerManager.showOverlay()
             } else {
                 pointerManager.hideOverlay()
@@ -59,7 +59,7 @@ class InputDispatcher(private val context: Context) {
         }
 
     init {
-        if (showPointerOverlay && !systemDriver.isConnected) {
+        if (showPointerOverlay) {
             pointerManager.showOverlay()
         }
     }
@@ -233,26 +233,22 @@ class InputDispatcher(private val context: Context) {
     }
 
     private fun handleMouseMove(dx: Float, dy: Float) {
-        if (systemDriver.isConnected) {
-            if (pointerManager.isOverlayAttached) {
-                pointerManager.hideOverlay()
-            }
-            systemDriver.sendMouseMove(dx * pointerSensitivity, dy * pointerSensitivity)
-            return
-        }
         pointerManager.moveBy(dx, dy, pointerSensitivity)
+        if (systemDriver.isConnected) {
+            systemDriver.sendMouseMoveTo(pointerManager.cursorX, pointerManager.cursorY)
+        }
     }
 
     private fun handleMouseClick(button: String, action: String) {
-        if (systemDriver.isConnected) {
-            log("SYS_CLICK", "$button $action", "Native System Mouse (${systemDriver.driverMode})")
-            systemDriver.sendMouseClick(button, action)
-            return
-        }
-
         pointerManager.triggerClickAnimation()
         val curX = pointerManager.cursorX
         val curY = pointerManager.cursorY
+
+        if (systemDriver.isConnected) {
+            log("SYS_CLICK", "$button $action", "System Mouse (${systemDriver.driverMode}) at (${curX.toInt()}, ${curY.toInt()})")
+            systemDriver.sendMouseClick(button, action, curX, curY)
+            return
+        }
 
         log("CLICK", "$button $action", "Coordinates: (${curX.toInt()}, ${curY.toInt()})")
 
@@ -281,14 +277,15 @@ class InputDispatcher(private val context: Context) {
     }
 
     private fun handleMouseScroll(dx: Float, dy: Float) {
+        val curX = pointerManager.cursorX
+        val curY = pointerManager.cursorY
+
         if (systemDriver.isConnected) {
-            log("SYS_SCROLL", "dx: ${dx.toInt()}, dy: ${dy.toInt()}", "Native System Mouse")
-            systemDriver.sendMouseScroll(dx, dy)
+            log("SYS_SCROLL", "dx: ${dx.toInt()}, dy: ${dy.toInt()}", "System Mouse at (${curX.toInt()}, ${curY.toInt()})")
+            systemDriver.sendMouseScroll(dx, dy, curX, curY)
             return
         }
 
-        val curX = pointerManager.cursorX
-        val curY = pointerManager.cursorY
         log("SCROLL", "dx: ${dx.toInt()}, dy: ${dy.toInt()}", "at (${curX.toInt()}, ${curY.toInt()})")
 
         if (shellEngine.isEnabled) {

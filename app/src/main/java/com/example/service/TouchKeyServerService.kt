@@ -140,7 +140,10 @@ class TouchKeyServerService : Service() {
         }
 
         _isServerRunning.value = true
-        inputDispatcher.pointerManager.showOverlay()
+        if (inputDispatcher.showPointerOverlay) {
+            inputDispatcher.pointerManager.showOverlay()
+        }
+        inputDispatcher.systemDriver.connectAsync()
         inputDispatcher.log("SYSTEM", "Server started", "http://${_serverIp.value}:${_httpPort.value}")
 
         // Start Foreground Notification
@@ -256,6 +259,9 @@ class TouchKeyServerService : Service() {
 
     override fun onDestroy() {
         stopServer()
+        try {
+            inputDispatcher.systemDriver.close()
+        } catch (_: Throwable) {}
         if (instance == this) {
             instance = null
         }

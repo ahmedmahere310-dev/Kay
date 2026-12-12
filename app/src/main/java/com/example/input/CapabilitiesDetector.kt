@@ -3,6 +3,7 @@ package com.example.input
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
@@ -10,12 +11,16 @@ import android.view.inputmethod.InputMethodManager
 import com.example.service.TouchKeyAccessibilityService
 import com.example.service.TouchKeyInputMethodService
 import com.example.service.TouchKeyServerService
+import rikka.shizuku.Shizuku
 
 data class HostCapabilities(
     val accessibilityEnabled: Boolean,
     val imeEnabled: Boolean,
     val imeSelected: Boolean,
     val overlayPermission: Boolean,
+    val shizukuInstalled: Boolean = false,
+    val shizukuRunning: Boolean = false,
+    val shizukuPermissionGranted: Boolean = false,
     val systemDriverConnected: Boolean = false,
     val systemDriverMode: String = "NONE",
     val shellHardwareModeEnabled: Boolean = false,
@@ -32,6 +37,7 @@ data class HostCapabilities(
             "ime" to imeEnabled,
             "imeSelected" to imeSelected,
             "overlay" to overlayPermission,
+            "shizukuRunning" to shizukuRunning,
             "systemDriver" to systemDriverConnected,
             "hardwareMode" to shellHardwareModeEnabled,
             "root" to isRootMode,
@@ -42,6 +48,8 @@ data class HostCapabilities(
 }
 
 object CapabilitiesDetector {
+
+    private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
 
     fun check(context: Context): HostCapabilities {
         val accessibilityEnabled = isAccessibilityServiceEnabled(context) || TouchKeyAccessibilityService.instance != null
@@ -54,18 +62,52 @@ object CapabilitiesDetector {
         val shell = ShellInputEngine.getOrCreate()
         val sysDriver = TouchKeyServerService.instance?.inputDispatcher?.systemDriver
 
+        val shizukuInstalled = sysDriver?.isShizukuInstalled() ?: isPackageInstalled(context, SHIZUKU_PACKAGE)
+        val shizukuRunning = sysDriver?.isShizukuRunning() ?: safePingShizuku()
+        val shizukuPermission = sysDriver?.hasShizukuPermission() ?: safeCheckShizukuPermission(shizukuRunning)
+
         return HostCapabilities(
             accessibilityEnabled = accessibilityEnabled,
             imeEnabled = imeEnabled || TouchKeyInputMethodService.instance != null,
             imeSelected = imeSelected,
             overlayPermission = overlayPerm,
+            shizukuInstalled = shizukuInstalled,
+            shizukuRunning = shizukuRunning,
+            shizukuPermissionGranted = shizukuPermission,
             systemDriverConnected = sysDriver?.isConnected ?: false,
             systemDriverMode = sysDriver?.driverMode ?: "NONE",
             shellHardwareModeEnabled = shell.isEnabled || (sysDriver?.isConnected == true),
-            isRootMode = shell.isRootMode || (sysDriver?.driverMode == "ROOT"),
+            isRootMode = shell.isRootMode || (sysDriver?.driverMode == "ROOT") || (sysDriver?.driverMode == "SHIZUKU_ROOT"),
             audioControlSupported = true,
             gestureInjectionSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
         )
+    }
+
+    private fun isPackageInstalled(context: Context, packageName: String): Boolean {
+        return try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(packageName, 0)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun safePingShizuku(): Boolean {
+        return try {
+            Shizuku.pingBinder()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun safeCheckShizukuPermission(shizukuRunning: Boolean): Boolean {
+        return try {
+            if (!shizukuRunning || Shizuku.isPreV11()) false
+            else Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun isAccessibilityServiceEnabled(context: Context): Boolean {
@@ -75,7 +117,7 @@ object CapabilitiesDetector {
         val pkg = context.packageName
         return enabledServices.any {
             it.resolveInfo.serviceInfo.packageName == pkg &&
-            it.resolveInfo.serviceInfo.name.contains("TouchKeyAccessibilityService")
+                it.resolveInfo.serviceInfo.name.contains("TouchKeyAccessibilityService")
         }
     }
 

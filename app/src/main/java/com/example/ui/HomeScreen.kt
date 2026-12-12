@@ -284,7 +284,7 @@ fun DashboardTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Native System Mouse & Keyboard Driver Banner (USB Cable Simulation)
+        // Native System Mouse & Keyboard Driver Banner (Shizuku / Cable Mode)
         if (!state.capabilities.systemDriverConnected) {
             item {
                 Surface(
@@ -302,10 +302,18 @@ fun DashboardTab(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Usb, contentDescription = null, tint = CyanPrimary, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("System Mouse & Keyboard (Cable Mode)", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+                                Text("System Mouse & Keyboard (Shizuku)", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
                             }
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text("Activate via Root or ADB to drive the native OS mouse cursor & Windows 10 emulators like a USB cable.", color = TextSecondary, fontSize = 11.sp)
+                            Text(
+                                text = if (state.capabilities.shizukuRunning) {
+                                    "Shizuku detected! Tap Activate for 1-tap hardware mouse & keyboard in Wins 10 Simulator."
+                                } else {
+                                    "Connect via Shizuku (or Root / PC ADB) to drive system mouse & keyboard like a USB cable."
+                                },
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(
@@ -322,8 +330,8 @@ fun DashboardTab(
             }
         }
 
-        // Pointer Overlay Permission Alert Banner (only shown when native System Driver is offline)
-        if (!state.capabilities.overlayPermission && !state.capabilities.systemDriverConnected) {
+        // Pointer Overlay Permission Alert Banner (required on Android 8 so synchronized cursor arrow is visible)
+        if (!state.capabilities.overlayPermission) {
             item {
                 Surface(
                     color = AmberWarning.copy(alpha = 0.12f),
@@ -748,15 +756,15 @@ fun CapabilitiesOverviewCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Native System Mouse & Keyboard Driver (USB Cable Simulation)
+            // Native System Mouse & Keyboard Driver (Shizuku / Root / PC ADB)
             CapabilityRow(
                 title = "System Mouse & Keyboard (Cable Mode)",
                 subtitle = if (caps.systemDriverConnected) {
-                    "Connected (${caps.systemDriverMode}): Native OS cursor & hardware keyboard active"
-                } else if (caps.shellHardwareModeEnabled) {
-                    "Shell fallback active — activate System Driver for full native mouse cursor"
+                    "Connected (${caps.systemDriverMode}): OS-level mouse & hardware keyboard active"
+                } else if (caps.shizukuRunning) {
+                    "Shizuku ready — tap Setup to bind privileged driver in 1 tap"
                 } else {
-                    "Offline: Connect via Root or ADB/Wireless Debugging for native OS cursor & Win10 emulators"
+                    "Offline: Connect via Shizuku, Root, or PC ADB for Wins 10 Simulator & hardware keys"
                 },
                 isActive = caps.systemDriverConnected,
                 actionLabel = if (caps.systemDriverConnected) caps.systemDriverMode else "Setup",
@@ -1137,8 +1145,8 @@ fun SystemGuideTab(
 
                     GuideItem(
                         icon = Icons.Default.Usb,
-                        title = "5. Native System Driver (TouchKeySystemDaemon)",
-                        description = "Runs inside the app's APK via Root or ADB app_process to inject authentic SOURCE_MOUSE and SOURCE_KEYBOARD events into Android's InputManager—moving the native OS mouse cursor and typing directly inside Windows 10 emulators (Winlator, Mobox) just like a physical USB cable."
+                        title = "5. Shizuku & Native System Driver",
+                        description = "Connects via Shizuku UserService (UID 2000) or PC ADB/Root to inject authentic SOURCE_MOUSE and SOURCE_KEYBOARD events into Android's InputManager—synchronized 1:1 with the floating cursor arrow for Wins 10 Simulator and emulators on Android 8+."
                     )
                 }
             }
@@ -1199,8 +1207,9 @@ fun SystemDriverSetupDialog(
     context: Context,
     onDismiss: () -> Unit
 ) {
-    val isConnected = state.capabilities.systemDriverConnected
-    val mode = state.capabilities.systemDriverMode
+    val caps = state.capabilities
+    val isConnected = caps.systemDriverConnected
+    val mode = caps.systemDriverMode
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -1215,24 +1224,21 @@ fun SystemDriverSetupDialog(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Usb,
-                            contentDescription = null,
-                            tint = if (isConnected) NeonEmerald else CyanPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "System Mouse & Keyboard",
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
-                            fontSize = 16.sp
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.Usb,
+                        contentDescription = null,
+                        tint = if (isConnected) NeonEmerald else CyanPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "System Mouse & Keyboard",
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        fontSize = 16.sp
+                    )
                 }
 
                 // Status badge
@@ -1257,10 +1263,11 @@ fun SystemDriverSetupDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isConnected) {
-                                "Connected ($mode) — Native OS mouse cursor & hardware keyboard active."
-                            } else {
-                                "Not Connected — Android blocks normal apps from moving the native OS cursor without Root or ADB."
+                            text = when {
+                                isConnected -> "Connected ($mode) — Real mouse & hardware keyboard active (cursor stays synced)."
+                                caps.shizukuRunning -> "Shizuku is running! Tap 'Connect via Shizuku' below to activate."
+                                caps.shizukuInstalled -> "Shizuku is installed but stopped. Open Shizuku and start it first."
+                                else -> "Offline — Use Shizuku (recommended), Root, or PC ADB to enable system input."
                             },
                             color = TextPrimary,
                             fontSize = 12.sp
@@ -1268,26 +1275,70 @@ fun SystemDriverSetupDialog(
                     }
                 }
 
-                // Option 1: Root Auto-Start
+                // Option 1: Shizuku One-Tap (Recommended for non-root Android 8+)
                 Button(
                     onClick = {
-                        viewModel.tryRootSystemDriver { ok ->
-                            val msg = if (ok) "System Driver started with Root!" else "Root not available — use ADB command below."
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        when {
+                            caps.shizukuRunning -> {
+                                viewModel.connectViaShizuku { ok, status ->
+                                    val msg = when {
+                                        ok -> "Connected via Shizuku ($status)!"
+                                        status == "PERMISSION_DENIED" -> "Shizuku permission denied."
+                                        status == "SHIZUKU_NOT_RUNNING" -> "Start Shizuku service first."
+                                        else -> "Failed to bind Shizuku ($status)."
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            caps.shizukuInstalled -> {
+                                if (!viewModel.openShizukuApp()) {
+                                    Toast.makeText(context, "Could not open Shizuku app.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            else -> {
+                                Toast.makeText(context, "Install & start Shizuku, or use PC ADB below.", Toast.LENGTH_LONG).show()
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary, contentColor = Color(0xFF090C12)),
                     shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("shizuku_connect_button")
+                ) {
+                    Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            isConnected && mode.startsWith("SHIZUKU") -> "Shizuku Connected"
+                            caps.shizukuRunning -> "Connect via Shizuku (1-Tap)"
+                            caps.shizukuInstalled -> "Open Shizuku to Start"
+                            else -> "Shizuku Not Installed"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
+
+                // Option 2: Root Auto-Start
+                OutlinedButton(
+                    onClick = {
+                        viewModel.tryRootSystemDriver { ok ->
+                            val msg = if (ok) "System Driver started with Root!" else "Root not available on this device."
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
                     modifier = Modifier.fillMaxWidth().testTag("root_autostart_button")
                 ) {
                     Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Auto-Start (Root)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Auto-Start (Root)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
 
-                // Option 2: Non-Root ADB / Wireless Debugging
+                // Option 3: PC ADB Fallback (clearly explained)
                 Text(
-                    text = "Non-Root (PC ADB or On-Device Wireless Debugging / LADB):",
+                    text = "PC USB ADB Fallback (plain Termux cannot run this without ADB):",
                     color = TextSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
@@ -1304,7 +1355,7 @@ fun SystemDriverSetupDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("PC ADB Command", color = TextMuted, fontSize = 10.sp)
+                            Text("Run from PC over USB ADB", color = TextMuted, fontSize = 10.sp)
                             Text(
                                 text = state.adbActivationCommand,
                                 fontFamily = FontFamily.Monospace,
@@ -1317,44 +1368,11 @@ fun SystemDriverSetupDialog(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("TouchKey ADB Command", state.adbActivationCommand))
-                                Toast.makeText(context, "ADB command copied", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "PC ADB command copied", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = "Copy ADB Command", tint = CyanPrimary, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-
-                Surface(
-                    color = DarkDeck,
-                    shape = RoundedCornerShape(8.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("On-Device Shell (LADB / Termux ADB)", color = TextMuted, fontSize = 10.sp)
-                            Text(
-                                text = state.localShellCommand,
-                                fontFamily = FontFamily.Monospace,
-                                color = TextPrimary,
-                                fontSize = 10.sp,
-                                maxLines = 3
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("TouchKey Shell Command", state.localShellCommand))
-                                Toast.makeText(context, "Shell command copied", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy Shell Command", tint = TextSecondary, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -1367,7 +1385,7 @@ fun SystemDriverSetupDialog(
                     OutlinedButton(
                         onClick = {
                             viewModel.reconnectSystemDriver { ok ->
-                                val msg = if (ok) "Connected to System Driver!" else "Daemon not running yet. Run the ADB command first."
+                                val msg = if (ok) "Connected to System Driver!" else "Driver not running yet. Use Shizuku or PC ADB."
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             }
                         },
