@@ -37,6 +37,9 @@ data class TouchKeyUiState(
     val showFloatingCursor: Boolean = true,
     val pointerSensitivity: Float = 1.0f,
     val isQrExpanded: Boolean = false,
+    val isDriverDialogVisible: Boolean = false,
+    val adbActivationCommand: String = "",
+    val localShellCommand: String = "",
     val currentTab: Int = 0 // 0: Dashboard, 1: Live Logs, 2: System & Guide
 )
 
@@ -45,13 +48,35 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(TouchKeyUiState())
     val uiState: StateFlow<TouchKeyUiState> = _uiState.asStateFlow()
 
+    private var probeDriver: com.example.input.SystemDriverClient? = null
+
     init {
+        val driver = com.example.input.SystemDriverClient(application)
+        probeDriver = driver
+        _uiState.value = _uiState.value.copy(
+            adbActivationCommand = driver.getAdbActivationCommand(),
+            localShellCommand = driver.getLocalShellActivationCommand()
+        )
         refreshCapabilities()
         startPeriodicSync()
     }
 
+    private fun activeDriver(): com.example.input.SystemDriverClient {
+        return TouchKeyServerService.instance?.inputDispatcher?.systemDriver ?: probeDriver!!
+    }
+
     fun refreshCapabilities() {
-        val caps = CapabilitiesDetector.check(getApplication())
+        val srv = TouchKeyServerService.instance
+        val driver = activeDriver()
+        var caps = CapabilitiesDetector.check(getApplication())
+        if (srv == null) {
+            caps = caps.copy(
+                systemDriverConnected = driver.isConnected,
+                systemDriverMode = driver.driverMode,
+                shellHardwareModeEnabled = caps.shellHardwareModeEnabled || driver.isConnected,
+                isRootMode = caps.isRootMode || driver.driverMode == "ROOT"
+            )
+        }
         val ip = NetworkUtils.getLocalIpAddress()
         _uiState.value = _uiState.value.copy(
             capabilities = caps,
@@ -78,6 +103,7 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
             val clients = srv.connectedClients.value
             val logs = srv.inputDispatcher.eventLogs.value
             val fullUrl = NetworkUtils.buildServerUrl(ip, port, token)
+            val caps = CapabilitiesDetector.check(getApplication())
 
             _uiState.value = _uiState.value.copy(
                 isServerRunning = true,
@@ -88,6 +114,7 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
                 sessionToken = token,
                 serverUrl = fullUrl,
                 connectedClients = clients,
+                capabilities = caps,
                 eventLogs = logs
             )
         } else {
@@ -99,6 +126,7 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
                 serverUrl = url,
                 connectedClients = emptyList()
             )
+            refreshCapabilities()
         }
     }
 
@@ -149,6 +177,42 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
         _uiState.value = _uiState.value.copy(isQrExpanded = expanded)
     }
 
+    fun setDriverDialogVisible(visible: Boolean) {
+        _uiState.value = _uiState.value.copy(isDriverDialogVisible = visible)
+    }
+
+    fun tryRootSystemDriver(onComplete: (Boolean) -> Unit = {}) {
+        val driver = activeDriver()
+        driver.tryRootAutoStart { success, _ ->
+            if (success) {
+                TouchKeyServerService.instance?.inputDispatcher?.let {
+                    it.systemDriver.connectAsync { _, _ -> }
+                    it.pointerManager.hideOverlay()
+                }
+            }
+            viewModelScope.launch {
+                refreshCapabilities()
+                onComplete(success)
+            }
+        }
+    }
+
+    fun reconnectSystemDriver(onComplete: (Boolean) -> Unit = {}) {
+        val driver = activeDriver()
+        driver.connectAsync { success, _ ->
+            if (success) {
+                TouchKeyServerService.instance?.inputDispatcher?.let {
+                    it.systemDriver.connectAsync { _, _ -> }
+                    it.pointerManager.hideOverlay()
+                }
+            }
+            viewModelScope.launch {
+                refreshCapabilities()
+                onComplete(success)
+            }
+        }
+    }
+
     fun setFloatingCursor(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(showFloatingCursor = enabled)
         TouchKeyServerService.instance?.inputDispatcher?.showPointerOverlay = enabled
@@ -173,5 +237,10 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
 
     fun openOverlaySettings(context: Context) {
         CapabilitiesDetector.openOverlaySettings(context)
+    }
+
+    override fun onCleared() {
+        probeDriver?.close()
+        super.onCleared()
     }
 }

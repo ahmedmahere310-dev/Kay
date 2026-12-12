@@ -1,6 +1,5 @@
 package com.example.input
 
-import android.os.SystemClock
 import android.util.Log
 import java.io.BufferedWriter
 import java.io.OutputStreamWriter
@@ -10,9 +9,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * ShellInputEngine provides direct OS-level input injection using /system/bin/input.
- * This simulates authentic hardware keyboard and mouse events (as if connected via physical USB OTG cable),
- * which is required by Windows 10 emulators (Winlator, Mobox, Termux-X11, Limbo) and games that bypass
- * standard Android software IMEs.
+ * Simulates physical hardware keyboard and mouse events when Root (su) or ADB shell
+ * privileges (INJECT_EVENTS) are available.
  */
 class ShellInputEngine {
 
@@ -34,7 +32,11 @@ class ShellInputEngine {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private val isShellActive = AtomicBoolean(false)
 
+    @Volatile
     var isEnabled: Boolean = false
+        private set
+
+    @Volatile
     var isRootMode: Boolean = false
         private set
 
@@ -44,8 +46,8 @@ class ShellInputEngine {
 
     fun detectAndInit() {
         executor.execute {
-            // 1. Check if Root (su) is available
-            val hasRoot = testCommand("su", "id\n")
+            // 1. Check if Root (su) is available and actually works
+            val hasRoot = testCommand("su", "input keyevent 0\n")
             if (hasRoot) {
                 isRootMode = true
                 startPersistentProcess("su")
@@ -53,14 +55,18 @@ class ShellInputEngine {
                 return@execute
             }
 
-            // 2. Check if standard shell (sh) has input execution permissions
-            val hasSh = testCommand("sh", "input --help\n")
-            if (hasSh) {
+            // 2. Test if current shell actually has INJECT_EVENTS privilege (e.g. ADB shell UID)
+            // Note: `input keyevent 0` returns 0 ONLY if INJECT_EVENTS is permitted.
+            val hasPrivilegedSh = testCommand("sh", "input keyevent 0\n")
+            if (hasPrivilegedSh) {
                 isRootMode = false
                 startPersistentProcess("sh")
-                Log.i(TAG, "Standard shell (sh) initialized for hardware input injection")
+                Log.i(TAG, "Privileged shell (sh) initialized for hardware input injection")
             } else {
-                Log.w(TAG, "Shell input execution not permitted without ADB or Root")
+                isRootMode = false
+                isEnabled = false
+                isShellActive.set(false)
+                Log.i(TAG, "Unprivileged app UID: hardware shell input requires Root or ADB; using IME/Accessibility")
             }
         }
     }
@@ -90,6 +96,7 @@ class ShellInputEngine {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start persistent shell process", e)
             isShellActive.set(false)
+            isEnabled = false
         }
     }
 
@@ -110,7 +117,6 @@ class ShellInputEngine {
 
     fun sendText(text: String) {
         if (!isShellActive.get() || text.isEmpty()) return
-        // Escape special shell characters or split into words
         val sanitized = text.replace(" ", "%s").replace("\"", "\\\"").replace("'", "\\'")
         sendCommand("input text \"$sanitized\"\n")
     }
@@ -140,5 +146,6 @@ class ShellInputEngine {
         } catch (ignored: Exception) {}
         process = null
         isShellActive.set(false)
+        isEnabled = false
     }
 }

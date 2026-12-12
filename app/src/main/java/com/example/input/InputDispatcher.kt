@@ -40,6 +40,7 @@ class InputDispatcher(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     val pointerManager = PointerOverlayManager(context)
+    val systemDriver = SystemDriverClient(context)
 
     // Observable event logs for host UI
     private val _eventLogs = MutableStateFlow<List<ActivityLogEntry>>(emptyList())
@@ -50,7 +51,7 @@ class InputDispatcher(private val context: Context) {
     var showPointerOverlay: Boolean = true
         set(value) {
             field = value
-            if (value) {
+            if (value && !systemDriver.isConnected) {
                 pointerManager.showOverlay()
             } else {
                 pointerManager.hideOverlay()
@@ -58,7 +59,7 @@ class InputDispatcher(private val context: Context) {
         }
 
     init {
-        if (showPointerOverlay) {
+        if (showPointerOverlay && !systemDriver.isConnected) {
             pointerManager.showOverlay()
         }
     }
@@ -98,28 +99,81 @@ class InputDispatcher(private val context: Context) {
         val androidKeyCode = KeycodeMapper.toAndroidKeyCode(event.code)
         log("KEY_DOWN", event.key.ifBlank { event.code }, "Code: ${event.code} (Android: $androidKeyCode)")
 
-        // 1. Hardware Cable Simulation via Shell Engine
-        if (shellEngine.isEnabled && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
-            shellEngine.sendKeyevent(androidKeyCode)
-        }
+        val hasModifier = event.modifiers.ctrl || event.modifiers.alt || event.modifiers.meta
+        val isNonAscii = event.key.length == 1 && event.key[0].code > 127
 
-        // 2. Hardware-compatible IME Key Down
-        val ime = TouchKeyInputMethodService.instance
-        if (ime != null) {
-            if (event.code == "Backspace") {
-                ime.sendBackspace()
-                return
-            } else if (event.code == "Enter") {
-                ime.sendEnter()
-                return
-            } else if (androidKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
-                ime.sendKeyDown(androidKeyCode, event.modifiers)
-                return
+        // 1. Native System Driver (ADB Shell / Root InputManager Injection — acts like USB cable)
+        if (systemDriver.isConnected) {
+            if (!isNonAscii) {
+                if (androidKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
+                    systemDriver.sendKey(isDown = true, keyCode = androidKeyCode, modifiers = event.modifiers)
+                    return
+                } else if (event.key.length == 1 && !hasModifier) {
+                    systemDriver.sendAsciiText(event.key)
+                    return
+                }
             }
         }
 
-        // Single printable character fallback
-        if (event.key.length == 1 && !event.modifiers.ctrl && !event.modifiers.alt && !event.modifiers.meta) {
+        // 2. Hardware Cable Simulation via Privileged Shell Engine (Root / ADB fallback)
+        if (shellEngine.isEnabled && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN && !isNonAscii) {
+            shellEngine.sendKeyevent(androidKeyCode)
+            return
+        }
+
+        // 3. Active TouchKey IME InputConnection
+        val ime = TouchKeyInputMethodService.instance
+        if (ime != null && ime.hasActiveConnection()) {
+            when {
+                event.code == "Backspace" -> {
+                    ime.sendBackspace()
+                    return
+                }
+                event.code == "Enter" -> {
+                    ime.sendEnter()
+                    return
+                }
+                event.code == "Space" && !hasModifier -> {
+                    ime.commitText(" ")
+                    return
+                }
+                // Non-ASCII (e.g. Arabic) or printable single char without Ctrl/Alt/Meta
+                !hasModifier && event.key.length == 1 && (isNonAscii || androidKeyCode == KeyEvent.KEYCODE_UNKNOWN) -> {
+                    ime.commitText(event.key)
+                    return
+                }
+                !hasModifier && event.key.length == 1 && !event.code.startsWith("F") -> {
+                    ime.commitText(event.key)
+                    return
+                }
+                androidKeyCode != KeyEvent.KEYCODE_UNKNOWN -> {
+                    ime.sendKeyDown(androidKeyCode, event.modifiers)
+                    return
+                }
+            }
+        }
+
+        // 4. Accessibility Service Fallback (works even when TouchKey IME is not active)
+        val a11y = TouchKeyAccessibilityService.instance
+        if (a11y != null) {
+            when {
+                event.code == "Backspace" -> {
+                    if (a11y.deleteCharInFocused()) return
+                }
+                event.code == "Enter" -> {
+                    if (a11y.sendEnterInFocused()) return
+                }
+                event.code == "Space" -> {
+                    if (a11y.injectTextIntoFocused(" ")) return
+                }
+                event.key.length == 1 && !hasModifier -> {
+                    if (a11y.injectTextIntoFocused(event.key)) return
+                }
+            }
+        }
+
+        // 5. Single printable character clipboard fallback
+        if (event.key.length == 1 && !hasModifier) {
             handleTextInput(event.key)
         }
     }
@@ -128,8 +182,13 @@ class InputDispatcher(private val context: Context) {
         val androidKeyCode = KeycodeMapper.toAndroidKeyCode(event.code)
         log("KEY_UP", event.key.ifBlank { event.code }, "Code: ${event.code}")
 
+        if (systemDriver.isConnected && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
+            systemDriver.sendKey(isDown = false, keyCode = androidKeyCode, modifiers = event.modifiers)
+            return
+        }
+
         val ime = TouchKeyInputMethodService.instance
-        if (ime != null && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
+        if (ime != null && ime.hasActiveConnection() && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
             ime.sendKeyUp(androidKeyCode, event.modifiers)
         }
     }
@@ -138,23 +197,28 @@ class InputDispatcher(private val context: Context) {
         if (text.isEmpty()) return
         log("TEXT", text, "Length: ${text.length}")
 
+        val isAscii = text.all { it.code <= 127 }
+        if (systemDriver.isConnected && isAscii) {
+            systemDriver.sendAsciiText(text)
+            return
+        }
+
         // 1. Hardware shell input text
-        if (shellEngine.isEnabled) {
+        if (shellEngine.isEnabled && isAscii) {
             shellEngine.sendText(text)
+            return
         }
 
         // 2. Try active InputMethodService
         val ime = TouchKeyInputMethodService.instance
-        if (ime != null) {
-            ime.commitText(text)
+        if (ime != null && ime.hasActiveConnection() && ime.commitText(text)) {
             return
         }
 
-        // 3. Try active AccessibilityService
+        // 3. Try active AccessibilityService (inserts/appends without overwriting)
         val a11y = TouchKeyAccessibilityService.instance
-        if (a11y != null) {
-            val injected = a11y.injectTextIntoFocused(text)
-            if (injected) return
+        if (a11y != null && a11y.injectTextIntoFocused(text)) {
+            return
         }
 
         // 4. Fallback: Copy to clipboard so user can instantly paste
@@ -169,10 +233,23 @@ class InputDispatcher(private val context: Context) {
     }
 
     private fun handleMouseMove(dx: Float, dy: Float) {
+        if (systemDriver.isConnected) {
+            if (pointerManager.isOverlayAttached) {
+                pointerManager.hideOverlay()
+            }
+            systemDriver.sendMouseMove(dx * pointerSensitivity, dy * pointerSensitivity)
+            return
+        }
         pointerManager.moveBy(dx, dy, pointerSensitivity)
     }
 
     private fun handleMouseClick(button: String, action: String) {
+        if (systemDriver.isConnected) {
+            log("SYS_CLICK", "$button $action", "Native System Mouse (${systemDriver.driverMode})")
+            systemDriver.sendMouseClick(button, action)
+            return
+        }
+
         pointerManager.triggerClickAnimation()
         val curX = pointerManager.cursorX
         val curY = pointerManager.cursorY
@@ -180,8 +257,9 @@ class InputDispatcher(private val context: Context) {
         log("CLICK", "$button $action", "Coordinates: (${curX.toInt()}, ${curY.toInt()})")
 
         // 1. Hardware shell tap
-        if (shellEngine.isEnabled && button == "left") {
+        if (shellEngine.isEnabled && button == "left" && (action == "click" || action == "down")) {
             shellEngine.sendTap(curX, curY)
+            return
         }
 
         // 2. Accessibility tap
@@ -191,7 +269,6 @@ class InputDispatcher(private val context: Context) {
                 "double" -> a11y.dispatchDoubleTap(curX, curY)
                 "click", "down" -> {
                     if (button == "right") {
-                        // On Android / Windows emulators, right-click naturally maps to Back or Context Menu
                         a11y.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
                     } else {
                         a11y.dispatchTap(curX, curY)
@@ -204,6 +281,12 @@ class InputDispatcher(private val context: Context) {
     }
 
     private fun handleMouseScroll(dx: Float, dy: Float) {
+        if (systemDriver.isConnected) {
+            log("SYS_SCROLL", "dx: ${dx.toInt()}, dy: ${dy.toInt()}", "Native System Mouse")
+            systemDriver.sendMouseScroll(dx, dy)
+            return
+        }
+
         val curX = pointerManager.cursorX
         val curY = pointerManager.cursorY
         log("SCROLL", "dx: ${dx.toInt()}, dy: ${dy.toInt()}", "at (${curX.toInt()}, ${curY.toInt()})")
@@ -290,6 +373,8 @@ class InputDispatcher(private val context: Context) {
     }
 
     fun releaseAllHeldKeys() {
+        systemDriver.releaseAll()
+        TouchKeyInputMethodService.instance?.releaseAllHeldKeys()
         log("SYSTEM", "Release all held keys", "Client disconnected / blur")
     }
 }

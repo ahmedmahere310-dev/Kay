@@ -44,9 +44,6 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         Log.i(TAG, "TouchKey Accessibility Service Destroyed")
     }
 
-    /**
-     * Dispatches a single tap at the given screen coordinates.
-     */
     fun dispatchTap(x: Float, y: Float, callback: ((Boolean) -> Unit)? = null) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             callback?.invoke(false)
@@ -56,18 +53,16 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         try {
             val path = Path().apply {
                 moveTo(x, y)
-                lineTo(x + 1f, y + 1f) // Required for valid non-empty path
+                lineTo(x + 1f, y + 1f)
             }
             val stroke = GestureDescription.StrokeDescription(path, 0, 60L)
             val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
             dispatchGesture(gesture, object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
-                    Log.d(TAG, "Tap gesture completed at (${x.toInt()}, ${y.toInt()})")
                     callback?.invoke(true)
                 }
                 override fun onCancelled(gestureDescription: GestureDescription?) {
-                    Log.w(TAG, "Tap gesture cancelled at (${x.toInt()}, ${y.toInt()})")
                     callback?.invoke(false)
                 }
             }, null)
@@ -77,20 +72,14 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Dispatches a double-tap at the given screen coordinates.
-     */
     fun dispatchDoubleTap(x: Float, y: Float) {
-        dispatchTap(x, y) { success ->
+        dispatchTap(x, y) {
             mainHandler.postDelayed({
                 dispatchTap(x, y)
             }, 120L)
         }
     }
 
-    /**
-     * Dispatches a drag gesture between two screen coordinates.
-     */
     fun dispatchDrag(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long = 300L) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
 
@@ -107,9 +96,6 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Dispatches a scroll / swipe gesture.
-     */
     fun dispatchScroll(originX: Float, originY: Float, deltaX: Float, deltaY: Float) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
 
@@ -128,9 +114,6 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Executes standard Android global accessibility actions.
-     */
     fun performGlobal(action: Int): Boolean {
         return try {
             performGlobalAction(action)
@@ -140,24 +123,124 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun findEditableFocusedNode(): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
+        focused.refresh()
+        return if (focused.isEditable) focused else null
+    }
+
+    private fun getActualCurrentText(node: AccessibilityNodeInfo): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isShowingHintText) {
+            return ""
+        }
+        return node.text?.toString() ?: ""
+    }
+
     /**
-     * Injects text into currently focused editable view via AccessibilityNodeInfo.
+     * Inserts or appends text into currently focused editable view without overwriting existing text.
      */
     fun injectTextIntoFocused(text: String): Boolean {
         return try {
-            val root = rootInActiveWindow ?: return false
-            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+            val focused = findEditableFocusedNode() ?: return false
+            val currentText = getActualCurrentText(focused)
+            val selStart = focused.textSelectionStart
+            val selEnd = focused.textSelectionEnd
 
-            if (focused.isEditable) {
-                val arguments = Bundle().apply {
-                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-                }
-                focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+            val newText: String
+            val newCursorPos: Int
+
+            if (selStart in 0..currentText.length && selEnd in selStart..currentText.length) {
+                newText = currentText.substring(0, selStart) + text + currentText.substring(selEnd)
+                newCursorPos = selStart + text.length
             } else {
-                false
+                newText = currentText + text
+                newCursorPos = newText.length
             }
+
+            val arguments = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText)
+            }
+            val success = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+            if (success) {
+                val selArgs = Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, newCursorPos)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, newCursorPos)
+                }
+                focused.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs)
+            }
+            success
         } catch (e: Exception) {
             Log.e(TAG, "Failed to inject text into focused node", e)
+            false
+        }
+    }
+
+    /**
+     * Deletes one character before the cursor (or selected range) in the focused editable node.
+     */
+    fun deleteCharInFocused(): Boolean {
+        return try {
+            val focused = findEditableFocusedNode() ?: return false
+            val currentText = getActualCurrentText(focused)
+            if (currentText.isEmpty()) return true
+
+            val selStart = focused.textSelectionStart
+            val selEnd = focused.textSelectionEnd
+
+            val newText: String
+            val newCursorPos: Int
+
+            if (selStart in 0..currentText.length && selEnd in selStart..currentText.length) {
+                if (selEnd > selStart) {
+                    newText = currentText.removeRange(selStart, selEnd)
+                    newCursorPos = selStart
+                } else if (selStart > 0) {
+                    newText = currentText.removeRange(selStart - 1, selStart)
+                    newCursorPos = selStart - 1
+                } else {
+                    return true
+                }
+            } else {
+                newText = currentText.dropLast(1)
+                newCursorPos = newText.length
+            }
+
+            val arguments = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText)
+            }
+            val success = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+            if (success) {
+                val selArgs = Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, newCursorPos)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, newCursorPos)
+                }
+                focused.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs)
+            }
+            success
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete character in focused node", e)
+            false
+        }
+    }
+
+    /**
+     * Performs IME enter action on API 30+ or inserts a newline in the focused editable node.
+     */
+    fun sendEnterInFocused(): Boolean {
+        return try {
+            val focused = findEditableFocusedNode() ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val imeEnterSupported = focused.actionList.any {
+                    it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+                }
+                if (imeEnterSupported && focused.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
+                    return true
+                }
+            }
+            injectTextIntoFocused("\n")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to send enter in focused node", e)
             false
         }
     }

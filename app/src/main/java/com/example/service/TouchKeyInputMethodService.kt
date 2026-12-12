@@ -80,14 +80,15 @@ class TouchKeyInputMethodService : InputMethodService() {
         Log.i(TAG, "TouchKey IME Service Destroyed")
     }
 
-    /**
-     * Commits text string into currently focused text field.
-     */
+    fun hasActiveConnection(): Boolean {
+        return currentInputConnection != null
+    }
+
     fun commitText(text: String): Boolean {
+        if (currentInputConnection == null) return false
         return try {
             mainHandler.post {
-                val ic = currentInputConnection
-                ic?.commitText(text, 1)
+                currentInputConnection?.commitText(text, 1)
             }
             true
         } catch (e: Exception) {
@@ -96,18 +97,15 @@ class TouchKeyInputMethodService : InputMethodService() {
         }
     }
 
-    /**
-     * Sends Key Down with modifier flags and tracks downTime for proper hold duration.
-     * Essential for Windows 10 emulators, WASD game controls, and shortcut combinations.
-     */
     fun sendKeyDown(keyCode: Int, modifiers: Modifiers = Modifiers()): Boolean {
+        if (currentInputConnection == null) return false
         return try {
             val now = SystemClock.uptimeMillis()
             heldKeyEvents[keyCode] = now
             val metaState = buildMetaState(modifiers)
 
             mainHandler.post {
-                val ic = currentInputConnection
+                val ic = currentInputConnection ?: return@post
                 val downEvent = KeyEvent(
                     now,
                     now,
@@ -119,7 +117,7 @@ class TouchKeyInputMethodService : InputMethodService() {
                     0,
                     KeyEvent.FLAG_FROM_SYSTEM
                 )
-                ic?.sendKeyEvent(downEvent)
+                ic.sendKeyEvent(downEvent)
             }
             true
         } catch (e: Exception) {
@@ -128,17 +126,15 @@ class TouchKeyInputMethodService : InputMethodService() {
         }
     }
 
-    /**
-     * Sends Key Up with corresponding downTime so the system registers authentic key release.
-     */
     fun sendKeyUp(keyCode: Int, modifiers: Modifiers = Modifiers()): Boolean {
+        if (currentInputConnection == null) return false
         return try {
             val downTime = heldKeyEvents.remove(keyCode) ?: SystemClock.uptimeMillis()
             val eventTime = SystemClock.uptimeMillis()
             val metaState = buildMetaState(modifiers)
 
             mainHandler.post {
-                val ic = currentInputConnection
+                val ic = currentInputConnection ?: return@post
                 val upEvent = KeyEvent(
                     downTime,
                     eventTime,
@@ -150,7 +146,7 @@ class TouchKeyInputMethodService : InputMethodService() {
                     0,
                     KeyEvent.FLAG_FROM_SYSTEM
                 )
-                ic?.sendKeyEvent(upEvent)
+                ic.sendKeyEvent(upEvent)
             }
             true
         } catch (e: Exception) {
@@ -159,14 +155,17 @@ class TouchKeyInputMethodService : InputMethodService() {
         }
     }
 
-    /**
-     * Sends backspace to delete character before cursor.
-     */
     fun sendBackspace(): Boolean {
+        if (currentInputConnection == null) return false
         return try {
             mainHandler.post {
-                val ic = currentInputConnection
-                ic?.deleteSurroundingText(1, 0)
+                val ic = currentInputConnection ?: return@post
+                val selected = ic.getSelectedText(0)
+                if (!selected.isNullOrEmpty()) {
+                    ic.commitText("", 1)
+                } else {
+                    ic.deleteSurroundingText(1, 0)
+                }
             }
             true
         } catch (e: Exception) {
@@ -175,21 +174,19 @@ class TouchKeyInputMethodService : InputMethodService() {
         }
     }
 
-    /**
-     * Sends Enter or performs default IME editor action (Submit, Search, Done).
-     */
     fun sendEnter(): Boolean {
+        if (currentInputConnection == null) return false
         return try {
             val now = SystemClock.uptimeMillis()
             mainHandler.post {
-                val ic = currentInputConnection
+                val ic = currentInputConnection ?: return@post
                 val editorInfo = currentInputEditorInfo
                 if (editorInfo != null && (editorInfo.imeOptions and EditorInfo.IME_MASK_ACTION) != EditorInfo.IME_ACTION_NONE) {
                     val action = editorInfo.imeOptions and EditorInfo.IME_MASK_ACTION
-                    ic?.performEditorAction(action)
+                    ic.performEditorAction(action)
                 } else {
-                    ic?.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM))
-                    ic?.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM))
+                    ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM))
+                    ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM))
                 }
             }
             true

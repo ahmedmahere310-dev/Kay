@@ -3,23 +3,25 @@ package com.example.input
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import com.example.service.TouchKeyAccessibilityService
 import com.example.service.TouchKeyInputMethodService
+import com.example.service.TouchKeyServerService
 
 data class HostCapabilities(
     val accessibilityEnabled: Boolean,
     val imeEnabled: Boolean,
     val imeSelected: Boolean,
     val overlayPermission: Boolean,
+    val systemDriverConnected: Boolean = false,
+    val systemDriverMode: String = "NONE",
     val shellHardwareModeEnabled: Boolean = false,
     val isRootMode: Boolean = false,
     val audioControlSupported: Boolean = true,
-    val gestureInjectionSupported: Boolean = true, // API 24+
+    val gestureInjectionSupported: Boolean = true,
     val androidVersion: String = Build.VERSION.RELEASE,
     val apiLevel: Int = Build.VERSION.SDK_INT,
     val deviceModel: String = "${Build.MANUFACTURER} ${Build.MODEL}"
@@ -30,6 +32,7 @@ data class HostCapabilities(
             "ime" to imeEnabled,
             "imeSelected" to imeSelected,
             "overlay" to overlayPermission,
+            "systemDriver" to systemDriverConnected,
             "hardwareMode" to shellHardwareModeEnabled,
             "root" to isRootMode,
             "audio" to audioControlSupported,
@@ -49,14 +52,17 @@ object CapabilitiesDetector {
             true
         }
         val shell = ShellInputEngine.getOrCreate()
+        val sysDriver = TouchKeyServerService.instance?.inputDispatcher?.systemDriver
 
         return HostCapabilities(
             accessibilityEnabled = accessibilityEnabled,
             imeEnabled = imeEnabled || TouchKeyInputMethodService.instance != null,
             imeSelected = imeSelected,
             overlayPermission = overlayPerm,
-            shellHardwareModeEnabled = shell.isEnabled,
-            isRootMode = shell.isRootMode,
+            systemDriverConnected = sysDriver?.isConnected ?: false,
+            systemDriverMode = sysDriver?.driverMode ?: "NONE",
+            shellHardwareModeEnabled = shell.isEnabled || (sysDriver?.isConnected == true),
+            isRootMode = shell.isRootMode || (sysDriver?.driverMode == "ROOT"),
             audioControlSupported = true,
             gestureInjectionSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
         )

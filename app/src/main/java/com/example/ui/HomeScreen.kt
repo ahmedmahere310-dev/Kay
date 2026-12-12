@@ -44,7 +44,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -260,6 +261,16 @@ fun HomeScreen(viewModel: TouchKeyViewModel) {
             }
         }
     }
+
+    // Native System Mouse & Keyboard Driver Setup Dialog
+    if (state.isDriverDialogVisible) {
+        SystemDriverSetupDialog(
+            state = state,
+            viewModel = viewModel,
+            context = context,
+            onDismiss = { viewModel.setDriverDialogVisible(false) }
+        )
+    }
 }
 
 @Composable
@@ -273,8 +284,46 @@ fun DashboardTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Pointer Overlay Permission Alert Banner
-        if (!state.capabilities.overlayPermission) {
+        // Native System Mouse & Keyboard Driver Banner (USB Cable Simulation)
+        if (!state.capabilities.systemDriverConnected) {
+            item {
+                Surface(
+                    color = TechBlue.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, TechBlue.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth().testTag("system_driver_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Usb, contentDescription = null, tint = CyanPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("System Mouse & Keyboard (Cable Mode)", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text("Activate via Root or ADB to drive the native OS mouse cursor & Windows 10 emulators like a USB cable.", color = TextSecondary, fontSize = 11.sp)
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { viewModel.setDriverDialogVisible(true) },
+                            colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary, contentColor = Color(0xFF090C12)),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("Activate", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pointer Overlay Permission Alert Banner (only shown when native System Driver is offline)
+        if (!state.capabilities.overlayPermission && !state.capabilities.systemDriverConnected) {
             item {
                 Surface(
                     color = AmberWarning.copy(alpha = 0.12f),
@@ -699,19 +748,19 @@ fun CapabilitiesOverviewCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Hardware Cable Mode for Windows 10 Emulators
+            // Native System Mouse & Keyboard Driver (USB Cable Simulation)
             CapabilityRow(
-                title = "Hardware Cable Mode (Emulators/Games)",
-                subtitle = if (caps.shellHardwareModeEnabled) {
-                    if (caps.isRootMode) "Active (Root): True hardware injection for Windows 10 emulators & games"
-                    else "Active (Shell): Direct OS event injection enabled"
-                } else "Ready: Re-scan or grant root/ADB for physical cable simulation",
-                isActive = caps.shellHardwareModeEnabled,
-                actionLabel = if (caps.shellHardwareModeEnabled) "Active" else "Scan",
-                onAction = {
-                    com.example.input.ShellInputEngine.getOrCreate().detectAndInit()
-                    viewModel.refreshCapabilities()
-                }
+                title = "System Mouse & Keyboard (Cable Mode)",
+                subtitle = if (caps.systemDriverConnected) {
+                    "Connected (${caps.systemDriverMode}): Native OS cursor & hardware keyboard active"
+                } else if (caps.shellHardwareModeEnabled) {
+                    "Shell fallback active — activate System Driver for full native mouse cursor"
+                } else {
+                    "Offline: Connect via Root or ADB/Wireless Debugging for native OS cursor & Win10 emulators"
+                },
+                isActive = caps.systemDriverConnected,
+                actionLabel = if (caps.systemDriverConnected) caps.systemDriverMode else "Setup",
+                onAction = { viewModel.setDriverDialogVisible(true) }
             )
         }
     }
@@ -1087,9 +1136,9 @@ fun SystemGuideTab(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     GuideItem(
-                        icon = Icons.Default.Devices,
-                        title = "5. Direct OS Shell Mode (Windows 10 / Winlator)",
-                        description = "Directly injects system events via /system/bin/input. Simulates a physical hardware keyboard & mouse plugged in via USB OTG cable. Injects raw hardware scancodes and mouse taps recognized directly by Windows 10 emulators (Winlator, Mobox, Termux-X11)."
+                        icon = Icons.Default.Usb,
+                        title = "5. Native System Driver (TouchKeySystemDaemon)",
+                        description = "Runs inside the app's APK via Root or ADB app_process to inject authentic SOURCE_MOUSE and SOURCE_KEYBOARD events into Android's InputManager—moving the native OS mouse cursor and typing directly inside Windows 10 emulators (Winlator, Mobox) just like a physical USB cable."
                     )
                 }
             }
@@ -1139,6 +1188,209 @@ fun GuideItem(
             Text(text = title, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
             Spacer(modifier = Modifier.height(2.dp))
             Text(text = description, color = TextSecondary, fontSize = 11.sp, lineHeight = 16.sp)
+        }
+    }
+}
+
+@Composable
+fun SystemDriverSetupDialog(
+    state: TouchKeyUiState,
+    viewModel: TouchKeyViewModel,
+    context: Context,
+    onDismiss: () -> Unit
+) {
+    val isConnected = state.capabilities.systemDriverConnected
+    val mode = state.capabilities.systemDriverMode
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = DarkCard,
+            border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+            modifier = Modifier.fillMaxWidth().testTag("system_driver_dialog")
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Usb,
+                            contentDescription = null,
+                            tint = if (isConnected) NeonEmerald else CyanPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "System Mouse & Keyboard",
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                            fontSize = 16.sp
+                        )
+                    }
+                }
+
+                // Status badge
+                Surface(
+                    color = if (isConnected) NeonEmerald.copy(alpha = 0.14f) else AmberWarning.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (isConnected) NeonEmerald.copy(alpha = 0.45f) else AmberWarning.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (isConnected) Icons.Default.CheckCircle else Icons.Default.Info,
+                            contentDescription = null,
+                            tint = if (isConnected) NeonEmerald else AmberWarning,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isConnected) {
+                                "Connected ($mode) — Native OS mouse cursor & hardware keyboard active."
+                            } else {
+                                "Not Connected — Android blocks normal apps from moving the native OS cursor without Root or ADB."
+                            },
+                            color = TextPrimary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+
+                // Option 1: Root Auto-Start
+                Button(
+                    onClick = {
+                        viewModel.tryRootSystemDriver { ok ->
+                            val msg = if (ok) "System Driver started with Root!" else "Root not available — use ADB command below."
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary, contentColor = Color(0xFF090C12)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("root_autostart_button")
+                ) {
+                    Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Auto-Start (Root)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+
+                // Option 2: Non-Root ADB / Wireless Debugging
+                Text(
+                    text = "Non-Root (PC ADB or On-Device Wireless Debugging / LADB):",
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Surface(
+                    color = DarkDeck,
+                    shape = RoundedCornerShape(8.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("PC ADB Command", color = TextMuted, fontSize = 10.sp)
+                            Text(
+                                text = state.adbActivationCommand,
+                                fontFamily = FontFamily.Monospace,
+                                color = CyanPrimary,
+                                fontSize = 10.sp,
+                                maxLines = 3
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("TouchKey ADB Command", state.adbActivationCommand))
+                                Toast.makeText(context, "ADB command copied", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy ADB Command", tint = CyanPrimary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                Surface(
+                    color = DarkDeck,
+                    shape = RoundedCornerShape(8.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("On-Device Shell (LADB / Termux ADB)", color = TextMuted, fontSize = 10.sp)
+                            Text(
+                                text = state.localShellCommand,
+                                fontFamily = FontFamily.Monospace,
+                                color = TextPrimary,
+                                fontSize = 10.sp,
+                                maxLines = 3
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("TouchKey Shell Command", state.localShellCommand))
+                                Toast.makeText(context, "Shell command copied", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy Shell Command", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                // Bottom actions: Reconnect & Close
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.reconnectSystemDriver { ok ->
+                                val msg = if (ok) "Connected to System Driver!" else "Daemon not running yet. Run the ADB command first."
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, CyanPrimary),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CyanPrimary),
+                        modifier = Modifier.weight(1f).testTag("reconnect_driver_button")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Check / Connect", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = DarkDeck, contentColor = TextPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(0.6f)
+                    ) {
+                        Text("Close", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
     }
 }
