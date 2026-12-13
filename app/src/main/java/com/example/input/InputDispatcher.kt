@@ -4,7 +4,9 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -90,6 +92,7 @@ class InputDispatcher(private val context: Context) {
             is InboundEvent.MouseClick -> handleMouseClick(event.button, event.action)
             is InboundEvent.MouseScroll -> handleMouseScroll(event.dx, event.dy)
             is InboundEvent.TouchbarAction -> handleTouchbar(event.action)
+            is InboundEvent.OpenUrl -> handleOpenUrl(event.url)
             is InboundEvent.ReleaseAllKeys -> releaseAllHeldKeys()
             else -> {}
         }
@@ -429,6 +432,27 @@ class InputDispatcher(private val context: Context) {
             audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
         } catch (e: Exception) {
             Log.e(TAG, "Failed to dispatch media key $keyCode", e)
+        }
+    }
+
+    private fun handleOpenUrl(rawUrl: String) {
+        val normalized = rawUrl.trim()
+        val finalUrl = when {
+            normalized.startsWith("https://", ignoreCase = true) ||
+                normalized.startsWith("http://", ignoreCase = true) -> normalized
+            normalized.contains(".") && !normalized.contains(" ") -> "https://$normalized"
+            else -> return
+        }
+        log("OPEN_URL", finalUrl)
+        mainHandler.post {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(finalUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to open URL on host: $finalUrl", e)
+            }
         }
     }
 

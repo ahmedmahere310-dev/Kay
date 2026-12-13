@@ -2,13 +2,20 @@ package com.example.server
 
 import android.content.Context
 import android.util.Log
+import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URL
+import java.net.URLDecoder
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -21,11 +28,24 @@ class HttpStaticServer(
 
     companion object {
         private const val TAG = "HttpStaticServer"
+        private const val MAX_PROXY_BYTES = 4 * 1024 * 1024
+        private const val MAX_REDIRECTS = 5
     }
 
     private var serverSocket: ServerSocket? = null
     private val isRunning = AtomicBoolean(false)
     private var executor: ExecutorService? = null
+    private val serverVersion: String by lazy { computeAppVersion() }
+
+    private fun computeAppVersion(): String {
+        return try {
+            @Suppress("DEPRECATION")
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            "${info.lastUpdateTime}"
+        } catch (_: Throwable) {
+            System.currentTimeMillis().toString()
+        }
+    }
 
     fun start() {
         if (isRunning.get()) return
@@ -70,7 +90,7 @@ class HttpStaticServer(
 
     private fun handleClient(socket: Socket) {
         try {
-            socket.soTimeout = 10000
+            socket.soTimeout = 12000
             val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
             val out = socket.getOutputStream()
 
@@ -89,6 +109,8 @@ class HttpStaticServer(
                     path == "/app.js" -> serveAsset(out, "web/app.js", "application/javascript; charset=utf-8")
                     path == "/manifest.json" -> serveAsset(out, "web/manifest.json", "application/json")
                     path == "/api/status" -> serveStatus(out)
+                    path == "/api/proxy" -> handleProxy(out, fullPath)
+                    path == "/touchkey.apk" -> serveHostApk(out)
                     path.startsWith("/assets/") -> {
                         val filename = "web" + path
                         serveAsset(out, filename, getMimeType(path))
@@ -129,15 +151,205 @@ class HttpStaticServer(
     }
 
     private fun serveStatus(out: OutputStream) {
-        val json = "{\"status\":\"running\",\"wsPort\":$wsPort}"
+        val json = "{\"status\":\"running\",\"wsPort\":$wsPort,\"version\":\"$serverVersion\"}"
         val bytes = json.toByteArray(Charsets.UTF_8)
         val headers = "HTTP/1.1 200 OK\r\n" +
                 "Content-Type: application/json\r\n" +
                 "Content-Length: ${bytes.size}\r\n" +
                 "Access-Control-Allow-Origin: *\r\n" +
+                "Cache-Control: no-cache, no-store, must-revalidate\r\n" +
                 "Connection: close\r\n\r\n"
         out.write(headers.toByteArray(Charsets.UTF_8))
         out.write(bytes)
+    }
+
+    private fun serveHostApk(out: OutputStream) {
+        try {
+            val apkPath = context.applicationInfo?.sourceDir ?: run {
+                serve404(out)
+                return
+            }
+            val apkFile = File(apkPath)
+            if (!apkFile.exists() || !apkFile.canRead()) {
+                serve404(out)
+                return
+            }
+            val headers = "HTTP/1.1 200 OK\r\n" +
+                    "Content-Type: application/vnd.android.package-archive\r\n" +
+                    "Content-Disposition: attachment; filename=\"touchkey-wireless.apk\"\r\n" +
+                    "Content-Length: ${apkFile.length()}\r\n" +
+                    "Access-Control-Allow-Origin: *\r\n" +
+                    "Cache-Control: no-cache\r\n" +
+                    "Connection: close\r\n\r\n"
+            out.write(headers.toByteArray(Charsets.UTF_8))
+            FileInputStream(apkFile).use { fis ->
+                val buffer = ByteArray(16 * 1024)
+                var read: Int
+                while (fis.read(buffer).also { read = it } != -1) {
+                    out.write(buffer, 0, read)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to serve APK", e)
+            serve404(out)
+        }
+    }
+
+    /**
+     * Lightweight local compatibility proxy so websites with X-Frame-Options can render
+     * inside the side-by-side browser pane next to the keyboard. Blocks private/local SSRF targets.
+     */
+    private fun handleProxy(out: OutputStream, fullPath: String) {
+        val query = fullPath.substringAfter("?", "")
+        val rawUrlParam = query.split("&")
+            .firstOrNull { it.startsWith("url=") }
+            ?.substringAfter("url=")
+            ?.let {
+                try {
+                    URLDecoder.decode(it, "UTF-8")
+                } catch (_: Throwable) {
+                    ""
+                }
+            } ?: ""
+
+        if (rawUrlParam.isBlank()) {
+            serveProxyError(out, 400, "Missing URL parameter.")
+            return
+        }
+
+        val normalizedUrl = if (rawUrlParam.startsWith("http://", true) || rawUrlParam.startsWith("https://", true)) {
+            rawUrlParam
+        } else {
+            "https://$rawUrlParam"
+        }
+
+        try {
+            var currentUrl = URL(normalizedUrl)
+            var conn: HttpURLConnection? = null
+            var hops = 0
+
+            while (hops < MAX_REDIRECTS) {
+                if (!isSafePublicHttpUrl(currentUrl)) {
+                    serveProxyError(out, 403, "Blocked local/private network target.")
+                    return
+                }
+                conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 9000
+                    readTimeout = 10000
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 10; Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                    )
+                    setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                }
+
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val location = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (location.isNullOrBlank()) break
+                    currentUrl = URL(currentUrl, location)
+                    hops++
+                    continue
+                }
+                break
+            }
+
+            if (conn == null) {
+                serveProxyError(out, 502, "Could not connect to target site.")
+                return
+            }
+
+            val statusCode = conn.responseCode
+            val contentType = conn.contentType ?: "text/html; charset=utf-8"
+            val stream = if (statusCode >= 400) conn.errorStream ?: conn.inputStream else conn.inputStream
+            val bodyBytes = readLimitedBytes(stream, MAX_PROXY_BYTES)
+            conn.disconnect()
+
+            val finalBytes = if (contentType.contains("text/html", ignoreCase = true)) {
+                val html = bodyBytes.toString(Charsets.UTF_8)
+                val baseHref = "${currentUrl.protocol}://${currentUrl.authority}/"
+                val baseTag = "<base href=\"$baseHref\">"
+                val rewritten = if (html.contains("<head>", ignoreCase = true)) {
+                    html.replaceFirst(Regex("(?i)<head>"), "<head>$baseTag")
+                } else {
+                    "$baseTag$html"
+                }
+                rewritten.toByteArray(Charsets.UTF_8)
+            } else {
+                bodyBytes
+            }
+
+            val headers = "HTTP/1.1 200 OK\r\n" +
+                    "Content-Type: $contentType\r\n" +
+                    "Content-Length: ${finalBytes.size}\r\n" +
+                    "Access-Control-Allow-Origin: *\r\n" +
+                    "Cache-Control: no-store\r\n" +
+                    "Connection: close\r\n\r\n"
+
+            out.write(headers.toByteArray(Charsets.UTF_8))
+            out.write(finalBytes)
+        } catch (e: Exception) {
+            serveProxyError(out, 502, "Failed to load site (${e.message ?: "Network error"}). Try opening in a browser tab.")
+        }
+    }
+
+    private fun isSafePublicHttpUrl(url: URL): Boolean {
+        val protocol = url.protocol.lowercase()
+        if (protocol != "http" && protocol != "https") return false
+        val host = url.host?.lowercase() ?: return false
+        if (host.isBlank() || host == "localhost" || host.endsWith(".local")) return false
+
+        return try {
+            val addresses = InetAddress.getAllByName(host)
+            addresses.all { addr ->
+                !addr.isAnyLocalAddress &&
+                    !addr.isLoopbackAddress &&
+                    !addr.isLinkLocalAddress &&
+                    !addr.isSiteLocalAddress &&
+                    !addr.isMulticastAddress
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun readLimitedBytes(stream: InputStream?, maxBytes: Int): ByteArray {
+        if (stream == null) return ByteArray(0)
+        val bis = BufferedInputStream(stream)
+        val baos = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        var read: Int
+        while (bis.read(buf).also { read = it } != -1) {
+            val allowed = minOf(read, maxBytes - total)
+            if (allowed > 0) {
+                baos.write(buf, 0, allowed)
+                total += allowed
+            }
+            if (total >= maxBytes) break
+        }
+        return baos.toByteArray()
+    }
+
+    private fun serveProxyError(out: OutputStream, status: Int, message: String) {
+        val escaped = message.replace("<", "&lt;").replace(">", "&gt;")
+        val html = """
+            <!DOCTYPE html>
+            <html><body style="background:#0f141e;color:#e2e8f0;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:20px;">
+            <div>
+              <h3 style="color:#4deeea;margin-bottom:8px;">TouchKey Side Browser</h3>
+              <p style="color:#94a3b8;font-size:14px;">$escaped</p>
+            </div>
+            </body></html>
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        val headers = "HTTP/1.1 $status Error\r\n" +
+                "Content-Type: text/html; charset=utf-8\r\n" +
+                "Content-Length: ${html.size}\r\n" +
+                "Connection: close\r\n\r\n"
+        out.write(headers.toByteArray(Charsets.UTF_8))
+        out.write(html)
     }
 
     private fun serve404(out: OutputStream) {

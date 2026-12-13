@@ -797,6 +797,43 @@ fun ConnectionUrlCard(
                 }
             }
 
+            if (isServerRunning && serverUrl.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val apkUrl = serverUrl.substringBefore("/?") + "/touchkey.apk"
+                Surface(
+                    color = DarkDeck,
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+                    modifier = Modifier.fillMaxWidth().testTag("wifi_apk_share_row")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Share Updated APK over Wi-Fi", color = TextMuted, fontSize = 10.sp)
+                            Text(
+                                text = apkUrl,
+                                fontFamily = FontFamily.Monospace,
+                                color = NeonEmerald,
+                                fontSize = 11.sp
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("TouchKey APK URL", apkUrl))
+                                Toast.makeText(context, "APK download link copied", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy APK URL", tint = NeonEmerald, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
 
             // Security PIN and Small QR Preview Row

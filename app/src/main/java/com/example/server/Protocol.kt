@@ -11,6 +11,7 @@ sealed class InboundEvent {
     data class MouseClick(val button: String, val action: String) : InboundEvent()
     data class MouseScroll(val dx: Float, val dy: Float) : InboundEvent()
     data class TouchbarAction(val action: String) : InboundEvent()
+    data class OpenUrl(val url: String) : InboundEvent()
     data class Ping(val timestamp: Long) : InboundEvent()
     data object ReleaseAllKeys : InboundEvent()
     data class Unknown(val raw: String) : InboundEvent()
@@ -64,6 +65,9 @@ object ProtocolParser {
                     )
                     "touchbar" -> InboundEvent.TouchbarAction(
                         action = json.optString("action", "")
+                    )
+                    "open_url" -> InboundEvent.OpenUrl(
+                        url = json.optString("url", "")
                     )
                     "ping" -> InboundEvent.Ping(
                         timestamp = json.optLong("timestamp", System.currentTimeMillis())
@@ -120,6 +124,10 @@ object ProtocolParser {
                 "touchbar" -> {
                     val action = extractRegex(message, "\"action\"\\s*:\\s*\"([^\"]+)\"")
                     InboundEvent.TouchbarAction(action)
+                }
+                "open_url" -> {
+                    val url = extractRegex(message, "\"url\"\\s*:\\s*\"([^\"]+)\"")
+                    InboundEvent.OpenUrl(url)
                 }
                 "release_all" -> InboundEvent.ReleaseAllKeys
                 else -> InboundEvent.Unknown(message)

@@ -1,10 +1,14 @@
 /**
- * TOUCHKEY WIRELESS — Laptop Keyboard & Trackpad Client Engine
+ * TOUCHKEY WIRELESS — 3D Mechanical RGB Keyboard, Sound Engine,
+ * Glowing Website Shortcuts & Independent Side Browser
  */
 (function() {
   'use strict';
 
-  // State
+  const STORAGE_PREFS_KEY = 'touchkey_prefs_v2';
+  const STORAGE_SHORTCUTS_KEY = 'touchkey_shortcuts_v1';
+
+  // Connection State
   let ws = null;
   let isConnected = false;
   let isAuthenticated = false;
@@ -12,8 +16,9 @@
   let lastPingTime = 0;
   let reconnectTimer = null;
   let reconnectAttempts = 0;
+  let knownHostVersion = null;
 
-  // Active held keys set
+  // Held keys & modifiers
   const heldKeys = new Set();
   const modifiers = { ctrl: false, alt: false, shift: false, meta: false };
   let isCapsLockActive = false;
@@ -38,50 +43,164 @@
     tapToClick: true,
     haptic: true,
     sound: true,
+    soundProfile: 'mx-blue',
+    soundVolume: 0.75,
+    lightMode: 'light-aura',
     rgbTheme: 'theme-rgb-cyan',
-    layout: 'en', // 'en' or 'ar'
+    brightness: 0.9,
+    layout: 'en',
     mode: 'mode-combined'
   };
 
-  // Web Audio Context for mechanical click
+  function loadSavedPrefs() {
+    try {
+      const raw = localStorage.getItem(STORAGE_PREFS_KEY);
+      if (raw) Object.assign(prefs, JSON.parse(raw));
+    } catch (_) {}
+  }
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify(prefs));
+    } catch (_) {}
+  }
+
+  // =========================================================
+  // MECHANICAL SWITCH AUDIO SYNTHESIZER (Web Audio API)
+  // =========================================================
   let audioCtx = null;
+  let noiseBuffer = null;
 
   function initAudio() {
     if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
       const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
       audioCtx = new AudioCtxClass();
     }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    if (audioCtx && !noiseBuffer) {
+      const length = Math.floor(audioCtx.sampleRate * 0.08);
+      noiseBuffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.015));
+      }
+    }
   }
 
-  function playMechanicalClick() {
+  function isLargeStabilizedKey(code) {
+    return code === 'Space' || code === 'Enter' || code === 'Backspace' ||
+      code === 'ShiftLeft' || code === 'ShiftRight' || code === 'CapsLock';
+  }
+
+  function playNoiseBurst(freq, q, duration, gainAmount, delay = 0) {
+    if (!audioCtx || !noiseBuffer) return;
+    const now = audioCtx.currentTime + delay;
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuffer;
+
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(freq, now);
+    filter.Q.setValueAtTime(q, now);
+
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.001, gainAmount), now + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    src.start(now);
+    src.stop(now + duration + 0.01);
+  }
+
+  function playToneThock(startFreq, endFreq, duration, gainAmount, type = 'triangle', delay = 0) {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime + delay;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+
+    gain.gain.setValueAtTime(Math.max(0.001, gainAmount), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.008);
+  }
+
+  function playMechanicalClick(code = '') {
     if (!prefs.sound) return;
     try {
       initAudio();
       if (!audioCtx) return;
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
+
+      const vol = prefs.soundVolume || 0.75;
+      const pitchJitter = 0.94 + Math.random() * 0.12;
+      const large = isLargeStabilizedKey(code);
+      const depthFactor = large ? 0.78 : 1.0;
+
+      switch (prefs.soundProfile) {
+        case 'mx-blue':
+          // Crisp click-jacket snap + bottom-out clack
+          playNoiseBurst(3400 * pitchJitter, 2.2, 0.018, 0.42 * vol);
+          playToneThock(2200 * pitchJitter * depthFactor, 480, 0.014, 0.22 * vol, 'square');
+          playToneThock(210 * pitchJitter * depthFactor, 65, 0.032, 0.34 * vol, 'triangle', 0.004);
+          break;
+
+        case 'mx-brown':
+          // Warm tactile bump + damped housing thock
+          playNoiseBurst(1900 * pitchJitter, 1.5, 0.016, 0.24 * vol);
+          playToneThock(185 * pitchJitter * depthFactor, 58, 0.035, 0.38 * vol, 'triangle');
+          break;
+
+        case 'creamy-thock':
+          // Deep PBT creamy bottom-out pop
+          playNoiseBurst(1100 * pitchJitter, 1.2, 0.022, 0.22 * vol);
+          playToneThock(155 * pitchJitter * depthFactor, 42, 0.045, 0.52 * vol, 'sine');
+          playToneThock(340 * pitchJitter * depthFactor, 110, 0.022, 0.24 * vol, 'triangle');
+          break;
+
+        case 'typewriter':
+          // Metallic hammer strike + Return bell on Enter
+          playNoiseBurst(4200 * pitchJitter, 3.0, 0.022, 0.45 * vol);
+          playToneThock(950 * pitchJitter, 180, 0.028, 0.32 * vol, 'sawtooth');
+          if (code === 'Enter') {
+            playToneThock(2650, 2630, 0.24, 0.22 * vol, 'sine', 0.01);
+          }
+          break;
+
+        case 'silent':
+          // Soft damped tactile thump
+          playNoiseBurst(900 * pitchJitter, 1.0, 0.012, 0.10 * vol);
+          playToneThock(120 * pitchJitter * depthFactor, 48, 0.024, 0.18 * vol, 'sine');
+          break;
       }
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(140, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(30, audioCtx.currentTime + 0.025);
+    } catch (_) {}
+  }
 
-      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.025);
-
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.028);
-    } catch (e) {
-      // Audio autoplay policy catch
-    }
+  function playMechanicalRelease(code = '') {
+    if (!prefs.sound || prefs.soundProfile === 'silent') return;
+    try {
+      initAudio();
+      if (!audioCtx) return;
+      const vol = (prefs.soundVolume || 0.75) * 0.32;
+      const pitchJitter = 0.96 + Math.random() * 0.08;
+      const large = isLargeStabilizedKey(code);
+      const base = prefs.soundProfile === 'creamy-thock' ? 1250 : 2500;
+      playNoiseBurst(base * pitchJitter * (large ? 0.85 : 1.0), 1.8, 0.012, 0.18 * vol);
+    } catch (_) {}
   }
 
   function triggerHaptic(duration = 15) {
     if (prefs.haptic && navigator.vibrate) {
-      try { navigator.vibrate(duration); } catch (e) {}
+      try { navigator.vibrate(duration); } catch (_) {}
     }
   }
 
@@ -105,15 +224,66 @@
   const langBtn = document.getElementById('lang-btn');
   const langLabel = document.getElementById('lang-label');
   const fullscreenBtn = document.getElementById('fullscreen-btn');
+  const lightCycleBtn = document.getElementById('light-cycle-btn');
+  const lightModeLabel = document.getElementById('light-mode-label');
   const padSurface = document.getElementById('pad-surface');
   const touchIndicator = document.getElementById('touch-indicator');
   const btnLeftClick = document.getElementById('btn-left-click');
   const btnRightClick = document.getElementById('btn-right-click');
 
-  // Establish WebSocket connection
+  // Shortcuts & Side Browser Elements
+  const shortcutsListEl = document.getElementById('shortcuts-list');
+  const addShortcutBtn = document.getElementById('add-shortcut-btn');
+  const editShortcutsBtn = document.getElementById('edit-shortcuts-btn');
+  const shortcutModal = document.getElementById('shortcut-modal');
+  const shortcutModalTitle = document.getElementById('shortcut-modal-title');
+  const closeShortcutModalBtn = document.getElementById('close-shortcut-modal-btn');
+  const scNameInput = document.getElementById('sc-name-input');
+  const scUrlInput = document.getElementById('sc-url-input');
+  const scIconInput = document.getElementById('sc-icon-input');
+  const scGlowSelect = document.getElementById('sc-glow-select');
+  const saveShortcutBtn = document.getElementById('save-shortcut-btn');
+  const deleteShortcutBtn = document.getElementById('delete-shortcut-btn');
+
+  const webPane = document.getElementById('web-pane');
+  const webPaneToggleBtn = document.getElementById('web-pane-toggle-btn');
+  const webBackBtn = document.getElementById('web-back-btn');
+  const webReloadBtn = document.getElementById('web-reload-btn');
+  const webUrlInput = document.getElementById('web-url-input');
+  const webGoBtn = document.getElementById('web-go-btn');
+  const webProxyBtn = document.getElementById('web-proxy-btn');
+  const webResizeBtn = document.getElementById('web-resize-btn');
+  const webExternalBtn = document.getElementById('web-external-btn');
+  const webHostBtn = document.getElementById('web-host-btn');
+  const webCloseBtn = document.getElementById('web-close-btn');
+  const webStatusText = document.getElementById('web-status-text');
+  const webIframe = document.getElementById('web-iframe');
+
+  // =========================================================
+  // AUTO-UPDATE SYNC CHECK (/api/status)
+  // =========================================================
+  async function checkHostUpdateVersion() {
+    try {
+      const resp = await fetch('/api/status', { cache: 'no-store' });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data && data.version) {
+        if (knownHostVersion === null) {
+          knownHostVersion = String(data.version);
+        } else if (knownHostVersion !== String(data.version)) {
+          // Host app was updated & restarted -> auto-reload browser UI cleanly!
+          window.location.reload();
+        }
+      }
+    } catch (_) {}
+  }
+
+  // =========================================================
+  // WEBSOCKET CONNECTION
+  // =========================================================
   function connect() {
     if (ws) {
-      try { ws.close(); } catch (e) {}
+      try { ws.close(); } catch (_) {}
       ws = null;
     }
 
@@ -122,7 +292,7 @@
 
     try {
       ws = new WebSocket(wsUrl);
-    } catch (e) {
+    } catch (_) {
       scheduleReconnect();
       return;
     }
@@ -131,15 +301,13 @@
       isConnected = true;
       reconnectAttempts = 0;
       updateConnectionStatus(true, 'Pairing...');
+      checkHostUpdateVersion();
 
-      // Attempt automatic authentication if token is in URL
       if (tokenFromUrl) {
         sendAuth('', tokenFromUrl);
       } else {
-        // Show PIN modal if not paired
         showAuthModal();
       }
-
       startPing();
     };
 
@@ -152,13 +320,8 @@
       }
     };
 
-    ws.onclose = function() {
-      handleDisconnect();
-    };
-
-    ws.onerror = function(err) {
-      console.warn('WS error', err);
-    };
+    ws.onclose = handleDisconnect;
+    ws.onerror = function() {};
   }
 
   function handleDisconnect() {
@@ -174,9 +337,7 @@
     if (reconnectTimer) clearTimeout(reconnectTimer);
     const delay = Math.min(1000 * Math.pow(1.5, reconnectAttempts), 10000);
     reconnectAttempts++;
-    reconnectTimer = setTimeout(() => {
-      connect();
-    }, delay);
+    reconnectTimer = setTimeout(connect, delay);
   }
 
   function updateConnectionStatus(connected, text) {
@@ -214,7 +375,7 @@
       type: 'auth',
       pin: pin.trim(),
       token: token.trim(),
-      clientName: navigator.userAgent.includes('Mobile') ? 'Mobile Web Client' : 'Laptop Web Client'
+      clientName: navigator.userAgent.includes('Mobile') ? 'Mobile Web Client' : 'Tablet Web Client'
     });
   }
 
@@ -267,29 +428,19 @@
     });
   }
 
-  // Keyboard Event Handlers
+  // =========================================================
+  // 3D KEYBOARD & RGB LIGHTING ENGINE
+  // =========================================================
   function sendKeyDown(code, key) {
-    sendRaw({
-      type: 'key_down',
-      code: code,
-      key: key,
-      modifiers: modifiers
-    });
+    sendRaw({ type: 'key_down', code: code, key: key, modifiers: modifiers });
   }
 
   function sendKeyUp(code, key) {
-    sendRaw({
-      type: 'key_up',
-      code: code,
-      key: key,
-      modifiers: modifiers
-    });
+    sendRaw({ type: 'key_up', code: code, key: key, modifiers: modifiers });
   }
 
   function releaseAllHeldKeys() {
-    heldKeys.forEach(code => {
-      sendKeyUp(code, '');
-    });
+    heldKeys.forEach(code => sendKeyUp(code, ''));
     heldKeys.clear();
     modifiers.ctrl = false;
     modifiers.alt = false;
@@ -301,18 +452,28 @@
     sendRaw({ type: 'release_all' });
   }
 
-  // Virtual Keys Touch & Click Listeners
+  function triggerKeyAura(keyEl) {
+    if (!keyEl || prefs.lightMode === 'light-off') return;
+    keyEl.classList.remove('aura-flash');
+    void keyEl.offsetWidth;
+    keyEl.classList.add('aura-flash');
+    setTimeout(() => keyEl.classList.remove('aura-flash'), 170);
+  }
+
+  // Assign per-key index for Rainbow RGB Wave + Bind Key Events
   const allKeys = document.querySelectorAll('.key');
-  allKeys.forEach(keyEl => {
+  allKeys.forEach((keyEl, idx) => {
+    keyEl.style.setProperty('--key-idx', String(idx));
     const code = keyEl.getAttribute('data-code');
     if (!code) return;
 
     keyEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       triggerHaptic();
-      playMechanicalClick();
+      playMechanicalClick(code);
+      triggerKeyAura(keyEl);
 
-      // Caps Lock Special Handling
+      // Caps Lock
       if (code === 'CapsLock') {
         isCapsLockActive = !isCapsLockActive;
         keyEl.classList.toggle('active-caps', isCapsLockActive);
@@ -321,7 +482,7 @@
         return;
       }
 
-      // Modifiers Sticky Toggle
+      // Sticky Modifiers
       if (code.startsWith('Shift')) {
         modifiers.shift = !modifiers.shift;
         keyEl.classList.toggle('latched', modifiers.shift);
@@ -346,7 +507,6 @@
       keyEl.classList.add('pressed');
       heldKeys.add(code);
 
-      // Determine text character based on layout & shift
       const isArabic = prefs.layout === 'ar';
       let char = '';
       if (isArabic) {
@@ -366,20 +526,20 @@
 
       sendKeyDown(code, char);
 
-      // Auto-release one-time shift
       if (modifiers.shift) {
         modifiers.shift = false;
         document.querySelectorAll('.key-shift').forEach(s => s.classList.remove('latched'));
       }
     });
 
-    const releaseKey = (e) => {
+    const releaseKey = () => {
       if (code === 'CapsLock' || code.startsWith('Shift') || code.startsWith('Control') || code.startsWith('Alt') || code.startsWith('Meta')) {
         return;
       }
       if (heldKeys.has(code)) {
         keyEl.classList.remove('pressed');
         heldKeys.delete(code);
+        playMechanicalRelease(code);
         sendKeyUp(code, '');
       }
     };
@@ -389,9 +549,15 @@
     keyEl.addEventListener('pointerleave', releaseKey);
   });
 
-  // Physical Keyboard Forwarding (when client has physical keyboard)
+  // Physical Keyboard Forwarding (skip when typing inside URL/shortcut/auth inputs!)
+  function isInputFocused(target) {
+    if (!target) return false;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+  }
+
   window.addEventListener('keydown', (e) => {
-    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    if (isInputFocused(e.target)) return;
     e.preventDefault();
 
     modifiers.ctrl = e.ctrlKey;
@@ -400,14 +566,17 @@
     modifiers.meta = e.metaKey;
 
     const keyEl = document.querySelector(`.key[data-code="${e.code}"]`);
-    if (keyEl) keyEl.classList.add('pressed');
+    if (keyEl) {
+      keyEl.classList.add('pressed');
+      triggerKeyAura(keyEl);
+    }
 
-    playMechanicalClick();
+    playMechanicalClick(e.code);
     sendKeyDown(e.code, e.key);
   });
 
   window.addEventListener('keyup', (e) => {
-    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    if (isInputFocused(e.target)) return;
     e.preventDefault();
 
     modifiers.ctrl = e.ctrlKey;
@@ -418,10 +587,10 @@
     const keyEl = document.querySelector(`.key[data-code="${e.code}"]`);
     if (keyEl) keyEl.classList.remove('pressed');
 
+    playMechanicalRelease(e.code);
     sendKeyUp(e.code, e.key);
   });
 
-  // Prevent stuck keys on blur or tab switch
   window.addEventListener('blur', releaseAllHeldKeys);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) releaseAllHeldKeys();
@@ -432,15 +601,15 @@
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       triggerHaptic(20);
-      playMechanicalClick();
+      playMechanicalClick('Tab');
       const action = btn.getAttribute('data-action');
-      if (action) {
-        sendRaw({ type: 'touchbar', action: action });
-      }
+      if (action) sendRaw({ type: 'touchbar', action: action });
     });
   });
 
-  // Trackpad Engine
+  // =========================================================
+  // TRACKPAD ENGINE
+  // =========================================================
   if (padSurface) {
     padSurface.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -455,7 +624,6 @@
         touchState.hasMoved = false;
         touchState.isTwoFingerScroll = false;
 
-        // Visual feedback indicator
         if (touchIndicator) {
           touchIndicator.style.opacity = '1';
           touchIndicator.style.left = `${e.offsetX}px`;
@@ -471,8 +639,8 @@
       if (!touchState.pointers.has(e.pointerId)) return;
 
       const prev = touchState.pointers.get(e.pointerId);
-      let dx = e.clientX - prev.x;
-      let dy = e.clientY - prev.y;
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
       touchState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
@@ -485,14 +653,12 @@
       }
 
       if (touchState.pointers.size === 1) {
-        // Pointer Movement
         let speedMultiplier = prefs.sensitivity;
         if (prefs.acceleration) {
           const velocity = Math.hypot(dx, dy);
           if (velocity > 15) speedMultiplier *= 1.4;
           else if (velocity > 8) speedMultiplier *= 1.2;
         }
-
         sendRaw({
           type: 'mouse_move',
           dx: dx * speedMultiplier,
@@ -500,12 +666,7 @@
           pointers: 1
         });
       } else if (touchState.pointers.size === 2) {
-        // Two-Finger Scrolling
-        sendRaw({
-          type: 'mouse_scroll',
-          dx: dx * 1.5,
-          dy: dy * 1.5
-        });
+        sendRaw({ type: 'mouse_scroll', dx: dx * 1.5, dy: dy * 1.5 });
       }
     });
 
@@ -514,29 +675,22 @@
       const numPointersBefore = touchState.pointers.size;
       touchState.pointers.delete(e.pointerId);
 
-      if (touchIndicator) {
-        touchIndicator.style.opacity = '0';
-      }
+      if (touchIndicator) touchIndicator.style.opacity = '0';
 
       const elapsed = Date.now() - touchState.startTime;
-
-      // Tap to click detection
       if (!touchState.hasMoved && elapsed < 280) {
         if (numPointersBefore === 1 && prefs.tapToClick) {
           const now = Date.now();
           if (now - touchState.lastTapTime < 320) {
-            // Double click
             triggerHaptic(25);
             sendRaw({ type: 'mouse_click', button: 'left', action: 'double' });
             touchState.lastTapTime = 0;
           } else {
-            // Single tap left-click
             triggerHaptic(15);
             sendRaw({ type: 'mouse_click', button: 'left', action: 'click' });
             touchState.lastTapTime = now;
           }
         } else if (numPointersBefore === 2) {
-          // Two-finger tap right-click
           triggerHaptic(25);
           sendRaw({ type: 'mouse_click', button: 'right', action: 'click' });
         }
@@ -547,12 +701,11 @@
     padSurface.addEventListener('pointercancel', handlePointerUp);
   }
 
-  // Physical Trackpad Buttons
   if (btnLeftClick) {
     btnLeftClick.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       triggerHaptic(20);
-      playMechanicalClick();
+      playMechanicalClick('Space');
       sendRaw({ type: 'mouse_click', button: 'left', action: 'down' });
     });
     btnLeftClick.addEventListener('pointerup', (e) => {
@@ -565,7 +718,7 @@
     btnRightClick.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       triggerHaptic(20);
-      playMechanicalClick();
+      playMechanicalClick('Space');
       sendRaw({ type: 'mouse_click', button: 'right', action: 'down' });
     });
     btnRightClick.addEventListener('pointerup', (e) => {
@@ -574,18 +727,374 @@
     });
   }
 
-  // Language Layout Toggle (English / Arabic)
+  // =========================================================
+  // GLOWING WEBSITE SHORTCUTS DOCK (Separate from Side Browser)
+  // =========================================================
+  const DEFAULT_SHORTCUTS = [
+    { id: 'sc_yt', name: 'YouTube', url: 'https://www.youtube.com', icon: '', glow: '#ff3b5c' },
+    { id: 'sc_google', name: 'Google', url: 'https://www.google.com', icon: '', glow: '#4deeea' },
+    { id: 'sc_wiki', name: 'Wikipedia', url: 'https://en.m.wikipedia.org', icon: '', glow: '#38bdf8' },
+    { id: 'sc_ddg', name: 'DuckDuckGo', url: 'https://duckduckgo.com', icon: '', glow: '#ff9f1c' },
+    { id: 'sc_gpt', name: 'ChatGPT', url: 'https://chatgpt.com', icon: '', glow: '#10b981' },
+    { id: 'sc_gh', name: 'GitHub', url: 'https://github.com', icon: '', glow: '#b026ff' }
+  ];
+
+  let shortcuts = [];
+  let isEditingShortcuts = false;
+  let editingShortcutId = null;
+
+  function loadShortcuts() {
+    try {
+      const raw = localStorage.getItem(STORAGE_SHORTCUTS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          shortcuts = parsed;
+          return;
+        }
+      }
+    } catch (_) {}
+    shortcuts = DEFAULT_SHORTCUTS.slice();
+  }
+
+  function saveShortcuts() {
+    try {
+      localStorage.setItem(STORAGE_SHORTCUTS_KEY, JSON.stringify(shortcuts));
+    } catch (_) {}
+  }
+
+  function resolveFaviconUrl(siteUrl) {
+    try {
+      const u = new URL(normalizeUrlInput(siteUrl));
+      return `https://www.google.com/s2/favicons?sz=64&domain_url=${encodeURIComponent(u.origin)}`;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function isImageUrl(str) {
+    return /^https?:\/\//i.test(str) || str.startsWith('data:image/') || str.startsWith('/');
+  }
+
+  function renderShortcuts() {
+    if (!shortcutsListEl) return;
+    shortcutsListEl.innerHTML = '';
+
+    shortcuts.forEach((sc) => {
+      const btn = document.createElement('button');
+      btn.className = 'shortcut-btn';
+      btn.style.setProperty('--sc-glow', sc.glow || '#4deeea');
+      btn.title = `${sc.name} (${sc.url})`;
+
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'shortcut-icon-wrap';
+
+      const customIcon = (sc.icon || '').trim();
+      if (customIcon && !isImageUrl(customIcon)) {
+        const emojiSpan = document.createElement('span');
+        emojiSpan.className = 'shortcut-fallback-badge';
+        emojiSpan.textContent = customIcon.slice(0, 2);
+        iconWrap.appendChild(emojiSpan);
+      } else {
+        const imgUrl = customIcon && isImageUrl(customIcon) ? customIcon : resolveFaviconUrl(sc.url);
+        const img = document.createElement('img');
+        img.className = 'shortcut-icon-img';
+        img.alt = sc.name;
+        img.src = imgUrl;
+
+        const fallback = document.createElement('span');
+        fallback.className = 'shortcut-fallback-badge';
+        fallback.textContent = (sc.name || '?').trim().charAt(0).toUpperCase();
+        fallback.style.display = 'none';
+
+        img.onerror = () => {
+          img.style.display = 'none';
+          fallback.style.display = 'inline';
+        };
+        iconWrap.appendChild(img);
+        iconWrap.appendChild(fallback);
+      }
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'shortcut-title';
+      titleSpan.textContent = sc.name;
+
+      const editBadge = document.createElement('span');
+      editBadge.className = 'shortcut-edit-badge';
+      editBadge.textContent = '✎';
+
+      btn.appendChild(iconWrap);
+      btn.appendChild(titleSpan);
+      btn.appendChild(editBadge);
+
+      btn.addEventListener('click', () => {
+        triggerHaptic(18);
+        playMechanicalClick('Enter');
+        if (isEditingShortcuts) {
+          openShortcutModal(sc);
+        } else {
+          openUrlInSidePane(sc.url);
+        }
+      });
+
+      shortcutsListEl.appendChild(btn);
+    });
+  }
+
+  function openShortcutModal(existing = null) {
+    if (!shortcutModal) return;
+    editingShortcutId = existing ? existing.id : null;
+    shortcutModalTitle.textContent = existing ? 'Edit Glowing Shortcut' : 'Add Glowing Site Shortcut';
+    scNameInput.value = existing ? existing.name : '';
+    scUrlInput.value = existing ? existing.url : 'https://';
+    scIconInput.value = existing ? (existing.icon || '') : '';
+    scGlowSelect.value = existing ? (existing.glow || '#4deeea') : '#4deeea';
+    if (deleteShortcutBtn) {
+      deleteShortcutBtn.classList.toggle('hidden', !existing);
+    }
+    shortcutModal.classList.remove('hidden');
+    scNameInput.focus();
+  }
+
+  function closeShortcutModal() {
+    if (shortcutModal) shortcutModal.classList.add('hidden');
+    editingShortcutId = null;
+  }
+
+  if (addShortcutBtn) {
+    addShortcutBtn.addEventListener('click', () => openShortcutModal(null));
+  }
+  if (editShortcutsBtn) {
+    editShortcutsBtn.addEventListener('click', () => {
+      isEditingShortcuts = !isEditingShortcuts;
+      document.body.classList.toggle('editing-shortcuts', isEditingShortcuts);
+      editShortcutsBtn.classList.toggle('active', isEditingShortcuts);
+      editShortcutsBtn.textContent = isEditingShortcuts ? 'Done' : 'Edit';
+    });
+  }
+  if (closeShortcutModalBtn) {
+    closeShortcutModalBtn.addEventListener('click', closeShortcutModal);
+  }
+  if (saveShortcutBtn) {
+    saveShortcutBtn.addEventListener('click', () => {
+      const name = (scNameInput.value || '').trim();
+      const rawUrl = (scUrlInput.value || '').trim();
+      if (!name || !rawUrl) return;
+      const url = normalizeUrlInput(rawUrl);
+      const icon = (scIconInput.value || '').trim();
+      const glow = scGlowSelect.value || '#4deeea';
+
+      if (editingShortcutId) {
+        const idx = shortcuts.findIndex(s => s.id === editingShortcutId);
+        if (idx >= 0) {
+          shortcuts[idx] = { ...shortcuts[idx], name, url, icon, glow };
+        }
+      } else {
+        shortcuts.push({
+          id: 'sc_' + Date.now(),
+          name,
+          url,
+          icon,
+          glow
+        });
+      }
+      saveShortcuts();
+      renderShortcuts();
+      closeShortcutModal();
+    });
+  }
+  if (deleteShortcutBtn) {
+    deleteShortcutBtn.addEventListener('click', () => {
+      if (!editingShortcutId) return;
+      shortcuts = shortcuts.filter(s => s.id !== editingShortcutId);
+      saveShortcuts();
+      renderShortcuts();
+      closeShortcutModal();
+    });
+  }
+
+  // =========================================================
+  // INDEPENDENT SIDE LIVE WEBSITE BROWSER (Next to Keyboard)
+  // =========================================================
+  const webHistory = [];
+  let currentWebUrl = 'https://en.m.wikipedia.org';
+  let useCompatProxy = false;
+  const paneSizes = ['size-medium', 'size-wide', 'size-compact'];
+  let paneSizeIdx = 0;
+
+  function normalizeUrlInput(input) {
+    const trimmed = (input || '').trim();
+    if (!trimmed) return 'https://en.m.wikipedia.org';
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    if (trimmed.includes('.') && !trimmed.includes(' ')) {
+      return 'https://' + trimmed;
+    }
+    return `https://duckduckgo.com/?q=${encodeURIComponent(trimmed)}`;
+  }
+
+  function toEmbedFriendlyUrl(url) {
+    try {
+      const u = new URL(url);
+      // Convert YouTube watch links or youtu.be links to embeddable player automatically
+      if ((u.hostname.includes('youtube.com')) && u.pathname === '/watch') {
+        const v = u.searchParams.get('v');
+        if (v) return `https://www.youtube.com/embed/${encodeURIComponent(v)}?autoplay=1`;
+      }
+      if (u.hostname === 'youtu.be') {
+        const v = u.pathname.replace('/', '');
+        if (v) return `https://www.youtube.com/embed/${encodeURIComponent(v)}?autoplay=1`;
+      }
+    } catch (_) {}
+    return url;
+  }
+
+  function showWebPane(show) {
+    if (!webPane) return;
+    webPane.classList.toggle('hidden', !show);
+    if (webPaneToggleBtn) webPaneToggleBtn.classList.toggle('active', show);
+  }
+
+  function openUrlInSidePane(rawInput, pushHistory = true) {
+    const targetUrl = normalizeUrlInput(rawInput);
+    if (pushHistory && currentWebUrl && currentWebUrl !== targetUrl) {
+      webHistory.push(currentWebUrl);
+    }
+    currentWebUrl = targetUrl;
+    if (webUrlInput) webUrlInput.value = targetUrl;
+    showWebPane(true);
+
+    if (!webIframe) return;
+    if (useCompatProxy) {
+      webIframe.src = `/api/proxy?url=${encodeURIComponent(targetUrl)}`;
+      if (webStatusText) webStatusText.textContent = `Compat Proxy Mode • ${targetUrl}`;
+    } else {
+      const embedUrl = toEmbedFriendlyUrl(targetUrl);
+      webIframe.src = embedUrl;
+      if (webStatusText) webStatusText.textContent = `Live Direct View • Tap 🔓 if site refuses frame`;
+    }
+  }
+
+  if (webPaneToggleBtn) {
+    webPaneToggleBtn.addEventListener('click', () => {
+      const isHidden = webPane && webPane.classList.contains('hidden');
+      if (isHidden) {
+        if (webIframe && !webIframe.getAttribute('src')) {
+          openUrlInSidePane(webUrlInput ? webUrlInput.value : currentWebUrl, false);
+        } else {
+          showWebPane(true);
+        }
+      } else {
+        showWebPane(false);
+      }
+    });
+  }
+  if (webCloseBtn) {
+    webCloseBtn.addEventListener('click', () => showWebPane(false));
+  }
+  if (webGoBtn && webUrlInput) {
+    webGoBtn.addEventListener('click', () => openUrlInSidePane(webUrlInput.value));
+    webUrlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        openUrlInSidePane(webUrlInput.value);
+      }
+    });
+  }
+  if (webBackBtn) {
+    webBackBtn.addEventListener('click', () => {
+      if (webHistory.length > 0) {
+        const prev = webHistory.pop();
+        openUrlInSidePane(prev, false);
+      }
+    });
+  }
+  if (webReloadBtn) {
+    webReloadBtn.addEventListener('click', () => openUrlInSidePane(currentWebUrl, false));
+  }
+  if (webProxyBtn) {
+    webProxyBtn.addEventListener('click', () => {
+      useCompatProxy = !useCompatProxy;
+      webProxyBtn.classList.toggle('active', useCompatProxy);
+      openUrlInSidePane(currentWebUrl, false);
+    });
+  }
+  if (webResizeBtn && webPane) {
+    webResizeBtn.addEventListener('click', () => {
+      webPane.classList.remove(...paneSizes);
+      paneSizeIdx = (paneSizeIdx + 1) % paneSizes.length;
+      webPane.classList.add(paneSizes[paneSizeIdx]);
+    });
+  }
+  if (webExternalBtn) {
+    webExternalBtn.addEventListener('click', () => {
+      window.open(currentWebUrl, '_blank', 'noopener');
+    });
+  }
+  if (webHostBtn) {
+    webHostBtn.addEventListener('click', () => {
+      sendRaw({ type: 'open_url', url: currentWebUrl });
+      if (webStatusText) webStatusText.textContent = `Sent URL to Android Tablet: ${currentWebUrl}`;
+    });
+  }
+
+  // =========================================================
+  // LAYOUT, LIGHTING & SETTINGS CONTROLS
+  // =========================================================
+  const LIGHT_MODES = [
+    { id: 'light-aura', label: 'Aura' },
+    { id: 'light-wave', label: 'Wave' },
+    { id: 'light-breathe', label: 'Pulse' },
+    { id: 'light-solid', label: 'Solid' },
+    { id: 'light-off', label: 'Off' }
+  ];
+  const RGB_THEMES = [
+    'theme-rgb-cyan',
+    'theme-rgb-purple',
+    'theme-rgb-emerald',
+    'theme-rgb-amber',
+    'theme-rgb-crimson',
+    'theme-rgb-ice'
+  ];
+
+  function applyVisualPrefs() {
+    document.body.classList.remove(...RGB_THEMES);
+    document.body.classList.add(prefs.rgbTheme || 'theme-rgb-cyan');
+
+    document.body.classList.remove(...LIGHT_MODES.map(m => m.id));
+    document.body.classList.add(prefs.lightMode || 'light-aura');
+
+    document.documentElement.style.setProperty('--rgb-intensity', String(prefs.brightness ?? 0.9));
+
+    const foundLight = LIGHT_MODES.find(m => m.id === prefs.lightMode);
+    if (lightModeLabel && foundLight) lightModeLabel.textContent = foundLight.label;
+
+    document.body.classList.toggle('layout-ar', prefs.layout === 'ar');
+    document.body.classList.toggle('layout-en', prefs.layout !== 'ar');
+    if (langLabel) langLabel.textContent = (prefs.layout || 'en').toUpperCase();
+  }
+
+  if (lightCycleBtn) {
+    lightCycleBtn.addEventListener('click', () => {
+      const idx = LIGHT_MODES.findIndex(m => m.id === prefs.lightMode);
+      const next = LIGHT_MODES[(idx + 1) % LIGHT_MODES.length];
+      prefs.lightMode = next.id;
+      applyVisualPrefs();
+      const sel = document.getElementById('light-mode-select');
+      if (sel) sel.value = prefs.lightMode;
+      savePrefs();
+      playMechanicalClick('Tab');
+    });
+  }
+
   if (langBtn) {
     langBtn.addEventListener('click', () => {
       prefs.layout = prefs.layout === 'en' ? 'ar' : 'en';
-      document.body.classList.toggle('layout-ar', prefs.layout === 'ar');
-      document.body.classList.toggle('layout-en', prefs.layout === 'en');
-      langLabel.textContent = prefs.layout.toUpperCase();
+      applyVisualPrefs();
+      savePrefs();
       triggerHaptic(20);
     });
   }
 
-  // Mode Selector (Combined / Keyboard / Trackpad)
   document.querySelectorAll('.mode-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
@@ -594,11 +1103,11 @@
       document.body.classList.remove('mode-combined', 'mode-keyboard', 'mode-trackpad');
       document.body.classList.add(mode);
       prefs.mode = mode;
+      savePrefs();
       triggerHaptic(15);
     });
   });
 
-  // Fullscreen Toggle
   if (fullscreenBtn) {
     fullscreenBtn.addEventListener('click', () => {
       if (!document.fullscreenElement) {
@@ -609,72 +1118,119 @@
     });
   }
 
-  // Settings Modal Handlers
   if (settingsBtn) {
-    settingsBtn.addEventListener('click', () => {
-      if (settingsModal) settingsModal.classList.remove('hidden');
-    });
+    settingsBtn.addEventListener('click', () => settingsModal && settingsModal.classList.remove('hidden'));
   }
-
   if (closeSettingsBtn) {
-    closeSettingsBtn.addEventListener('click', () => {
-      if (settingsModal) settingsModal.classList.add('hidden');
-    });
+    closeSettingsBtn.addEventListener('click', () => settingsModal && settingsModal.classList.add('hidden'));
   }
-
   if (saveSettingsBtn) {
     saveSettingsBtn.addEventListener('click', () => {
+      savePrefs();
       if (settingsModal) settingsModal.classList.add('hidden');
     });
   }
 
-  const sensitivitySlider = document.getElementById('sensitivity-slider');
-  const sensitivityVal = document.getElementById('sensitivity-val');
-  if (sensitivitySlider) {
-    sensitivitySlider.addEventListener('input', (e) => {
-      prefs.sensitivity = parseFloat(e.target.value);
+  function bindSettingsInputs() {
+    const soundToggle = document.getElementById('sound-toggle');
+    if (soundToggle) {
+      soundToggle.checked = prefs.sound;
+      soundToggle.addEventListener('change', (e) => { prefs.sound = e.target.checked; savePrefs(); });
+    }
+
+    const soundProfileSelect = document.getElementById('sound-profile-select');
+    if (soundProfileSelect) {
+      soundProfileSelect.value = prefs.soundProfile;
+      soundProfileSelect.addEventListener('change', (e) => {
+        prefs.soundProfile = e.target.value;
+        savePrefs();
+        playMechanicalClick('Enter');
+      });
+    }
+
+    const soundVolSlider = document.getElementById('sound-volume-slider');
+    const soundVolVal = document.getElementById('sound-volume-val');
+    if (soundVolSlider) {
+      soundVolSlider.value = prefs.soundVolume;
+      if (soundVolVal) soundVolVal.textContent = `${Math.round(prefs.soundVolume * 100)}%`;
+      soundVolSlider.addEventListener('input', (e) => {
+        prefs.soundVolume = parseFloat(e.target.value);
+        if (soundVolVal) soundVolVal.textContent = `${Math.round(prefs.soundVolume * 100)}%`;
+        savePrefs();
+      });
+    }
+
+    const lightModeSelect = document.getElementById('light-mode-select');
+    if (lightModeSelect) {
+      lightModeSelect.value = prefs.lightMode;
+      lightModeSelect.addEventListener('change', (e) => {
+        prefs.lightMode = e.target.value;
+        applyVisualPrefs();
+        savePrefs();
+      });
+    }
+
+    const rgbSelect = document.getElementById('rgb-theme-select');
+    if (rgbSelect) {
+      rgbSelect.value = prefs.rgbTheme;
+      rgbSelect.addEventListener('change', (e) => {
+        prefs.rgbTheme = e.target.value;
+        applyVisualPrefs();
+        savePrefs();
+      });
+    }
+
+    const brightSlider = document.getElementById('brightness-slider');
+    const brightVal = document.getElementById('brightness-val');
+    if (brightSlider) {
+      brightSlider.value = prefs.brightness;
+      if (brightVal) brightVal.textContent = `${Math.round(prefs.brightness * 100)}%`;
+      brightSlider.addEventListener('input', (e) => {
+        prefs.brightness = parseFloat(e.target.value);
+        if (brightVal) brightVal.textContent = `${Math.round(prefs.brightness * 100)}%`;
+        applyVisualPrefs();
+        savePrefs();
+      });
+    }
+
+    const sensitivitySlider = document.getElementById('sensitivity-slider');
+    const sensitivityVal = document.getElementById('sensitivity-val');
+    if (sensitivitySlider) {
+      sensitivitySlider.value = prefs.sensitivity;
       if (sensitivityVal) sensitivityVal.textContent = `${prefs.sensitivity.toFixed(1)}x`;
-    });
+      sensitivitySlider.addEventListener('input', (e) => {
+        prefs.sensitivity = parseFloat(e.target.value);
+        if (sensitivityVal) sensitivityVal.textContent = `${prefs.sensitivity.toFixed(1)}x`;
+        savePrefs();
+      });
+    }
+
+    const accelToggle = document.getElementById('accel-toggle');
+    if (accelToggle) {
+      accelToggle.checked = prefs.acceleration;
+      accelToggle.addEventListener('change', (e) => { prefs.acceleration = e.target.checked; savePrefs(); });
+    }
+
+    const tapClickToggle = document.getElementById('tap-click-toggle');
+    if (tapClickToggle) {
+      tapClickToggle.checked = prefs.tapToClick;
+      tapClickToggle.addEventListener('change', (e) => { prefs.tapToClick = e.target.checked; savePrefs(); });
+    }
+
+    const hapticToggle = document.getElementById('haptic-toggle');
+    if (hapticToggle) {
+      hapticToggle.checked = prefs.haptic;
+      hapticToggle.addEventListener('change', (e) => { prefs.haptic = e.target.checked; savePrefs(); });
+    }
   }
 
-  const accelToggle = document.getElementById('accel-toggle');
-  if (accelToggle) {
-    accelToggle.addEventListener('change', (e) => {
-      prefs.acceleration = e.target.checked;
-    });
-  }
-
-  const tapClickToggle = document.getElementById('tap-click-toggle');
-  if (tapClickToggle) {
-    tapClickToggle.addEventListener('change', (e) => {
-      prefs.tapToClick = e.target.checked;
-    });
-  }
-
-  const hapticToggle = document.getElementById('haptic-toggle');
-  if (hapticToggle) {
-    hapticToggle.addEventListener('change', (e) => {
-      prefs.haptic = e.target.checked;
-    });
-  }
-
-  const soundToggle = document.getElementById('sound-toggle');
-  if (soundToggle) {
-    soundToggle.addEventListener('change', (e) => {
-      prefs.sound = e.target.checked;
-    });
-  }
-
-  const rgbSelect = document.getElementById('rgb-theme-select');
-  if (rgbSelect) {
-    rgbSelect.addEventListener('change', (e) => {
-      document.body.classList.remove('theme-rgb-cyan', 'theme-rgb-purple', 'theme-rgb-emerald', 'theme-rgb-amber', 'theme-dark-minimal');
-      document.body.classList.add(e.target.value);
-      prefs.rgbTheme = e.target.value;
-    });
-  }
-
-  // Start connection
+  // Initialize
+  loadSavedPrefs();
+  applyVisualPrefs();
+  bindSettingsInputs();
+  loadShortcuts();
+  renderShortcuts();
+  checkHostUpdateVersion();
   connect();
 
 })();

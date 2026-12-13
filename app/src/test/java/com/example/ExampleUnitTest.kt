@@ -43,6 +43,11 @@ class ExampleUnitTest {
         val tbEvent = ProtocolParser.parse(jsonTouchbar)
         assertTrue(tbEvent is InboundEvent.TouchbarAction)
         assertEquals("volume_up", (tbEvent as InboundEvent.TouchbarAction).action)
+
+        val jsonOpenUrl = "{\"type\":\"open_url\",\"url\":\"https://example.com\"}"
+        val openUrlEvent = ProtocolParser.parse(jsonOpenUrl)
+        assertTrue(openUrlEvent is InboundEvent.OpenUrl)
+        assertEquals("https://example.com", (openUrlEvent as InboundEvent.OpenUrl).url)
     }
 
     @Test

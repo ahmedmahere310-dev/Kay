@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0e1117">
-  <title>TOUCHKEY Wireless — Laptop Keyboard & Trackpad</title>
+  <meta name="theme-color" content="#0b0e14">
+  <title>TOUCHKEY Wireless — 3D Mechanical Keyboard & Workspace</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body class="theme-rgb-cyan mode-combined layout-en">
+<body class="theme-rgb-cyan light-aura mode-combined layout-en">
   <!-- Top Header / TouchBar -->
   <header id="top-bar">
     <div class="brand">
@@ -64,6 +64,14 @@
 
     <!-- Controls & Switchers -->
     <div class="quick-controls">
+      <button id="web-pane-toggle-btn" class="pill-btn accent-toggle" title="Open Live Website Panel beside Keyboard">
+        <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+        <span class="btn-text">Side Web</span>
+      </button>
+      <button id="light-cycle-btn" class="pill-btn" title="Cycle RGB Light Mode">
+        <svg viewBox="0 0 24 24"><path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/></svg>
+        <span id="light-mode-label" class="btn-text">Aura</span>
+      </button>
       <button id="lang-btn" class="pill-btn" title="Toggle English / Arabic Layout">
         <span id="lang-label">EN</span>
       </button>
@@ -81,154 +89,206 @@
       <button id="fullscreen-btn" class="pill-btn" title="Toggle Fullscreen">
         <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
       </button>
-      <button id="settings-btn" class="pill-btn" title="Settings">
+      <button id="settings-btn" class="pill-btn" title="Sound & RGB Settings">
         <svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
       </button>
     </div>
   </header>
 
-  <!-- Main View Area -->
-  <main id="main-container">
-    <!-- Virtual Laptop Keyboard Container -->
-    <section id="keyboard-wrapper">
-      <div id="keyboard" class="laptop-keyboard">
-        <!-- Function Row -->
-        <div class="kb-row fn-row">
-          <button class="key key-fn key-esc" data-code="Escape"><span class="k-main">Esc</span></button>
-          <button class="key key-fn" data-code="F1"><span class="k-main">F1</span></button>
-          <button class="key key-fn" data-code="F2"><span class="k-main">F2</span></button>
-          <button class="key key-fn" data-code="F3"><span class="k-main">F3</span></button>
-          <button class="key key-fn" data-code="F4"><span class="k-main">F4</span></button>
-          <button class="key key-fn" data-code="F5"><span class="k-main">F5</span></button>
-          <button class="key key-fn" data-code="F6"><span class="k-main">F6</span></button>
-          <button class="key key-fn" data-code="F7"><span class="k-main">F7</span></button>
-          <button class="key key-fn" data-code="F8"><span class="k-main">F8</span></button>
-          <button class="key key-fn" data-code="F9"><span class="k-main">F9</span></button>
-          <button class="key key-fn" data-code="F10"><span class="k-main">F10</span></button>
-          <button class="key key-fn" data-code="F11"><span class="k-main">F11</span></button>
-          <button class="key key-fn" data-code="F12"><span class="k-main">F12</span></button>
-          <button class="key key-fn" data-code="Insert"><span class="k-main">Ins</span></button>
-          <button class="key key-fn key-del" data-code="Delete"><span class="k-main">Del</span></button>
+  <!-- Split Workspace: Control Deck (Shortcuts + 3D Keyboard + Trackpad) | Independent Side Website Pane -->
+  <div id="workspace">
+    <!-- Left / Primary Control Deck -->
+    <div id="control-deck">
+      <!-- Dedicated Glowing Website Shortcuts Dock (separate from Side Browser) -->
+      <section id="shortcuts-dock" aria-label="Website Shortcuts">
+        <div class="shortcuts-label">
+          <span class="shortcuts-pulse"></span>
+          <span>QUICK SITES</span>
         </div>
-
-        <!-- Number Row -->
-        <div class="kb-row num-row">
-          <button class="key key-accent" data-code="Backquote"><span class="k-sub">~</span><span class="k-main">`</span><span class="k-ar">ذ</span></button>
-          <button class="key" data-code="Digit1"><span class="k-sub">!</span><span class="k-main">1</span><span class="k-ar">١</span></button>
-          <button class="key" data-code="Digit2"><span class="k-sub">@</span><span class="k-main">2</span><span class="k-ar">٢</span></button>
-          <button class="key" data-code="Digit3"><span class="k-sub">#</span><span class="k-main">3</span><span class="k-ar">٣</span></button>
-          <button class="key" data-code="Digit4"><span class="k-sub">$</span><span class="k-main">4</span><span class="k-ar">٤</span></button>
-          <button class="key" data-code="Digit5"><span class="k-sub">%</span><span class="k-main">5</span><span class="k-ar">٥</span></button>
-          <button class="key" data-code="Digit6"><span class="k-sub">^</span><span class="k-main">6</span><span class="k-ar">٦</span></button>
-          <button class="key" data-code="Digit7"><span class="k-sub">&amp;</span><span class="k-main">7</span><span class="k-ar">٧</span></button>
-          <button class="key" data-code="Digit8"><span class="k-sub">*</span><span class="k-main">8</span><span class="k-ar">٨</span></button>
-          <button class="key" data-code="Digit9"><span class="k-sub">(</span><span class="k-main">9</span><span class="k-ar">٩</span></button>
-          <button class="key" data-code="Digit0"><span class="k-sub">)</span><span class="k-main">0</span><span class="k-ar">٠</span></button>
-          <button class="key" data-code="Minus"><span class="k-sub">_</span><span class="k-main">-</span></button>
-          <button class="key" data-code="Equal"><span class="k-sub">+</span><span class="k-main">=</span></button>
-          <button class="key key-wide-1 key-backspace" data-code="Backspace"><span class="k-main">⌫ Backspace</span></button>
+        <div id="shortcuts-list" class="shortcuts-list"></div>
+        <div class="shortcuts-actions">
+          <button id="add-shortcut-btn" class="shortcut-ctrl-btn add-btn" title="Add Glowing Shortcut">+ Add</button>
+          <button id="edit-shortcuts-btn" class="shortcut-ctrl-btn edit-btn" title="Edit or Delete Shortcuts">Edit</button>
         </div>
+      </section>
 
-        <!-- Row 1: QWERTY -->
-        <div class="kb-row row-q">
-          <button class="key key-wide-1 key-tab" data-code="Tab"><span class="k-main">Tab ⇥</span></button>
-          <button class="key" data-code="KeyQ"><span class="k-main">Q</span><span class="k-ar">ض</span></button>
-          <button class="key" data-code="KeyW"><span class="k-main">W</span><span class="k-ar">ص</span></button>
-          <button class="key" data-code="KeyE"><span class="k-main">E</span><span class="k-ar">ث</span></button>
-          <button class="key" data-code="KeyR"><span class="k-main">R</span><span class="k-ar">ق</span></button>
-          <button class="key" data-code="KeyT"><span class="k-main">T</span><span class="k-ar">ف</span></button>
-          <button class="key" data-code="KeyY"><span class="k-main">Y</span><span class="k-ar">غ</span></button>
-          <button class="key" data-code="KeyU"><span class="k-main">U</span><span class="k-ar">ع</span></button>
-          <button class="key" data-code="KeyI"><span class="k-main">I</span><span class="k-ar">ه</span></button>
-          <button class="key" data-code="KeyO"><span class="k-main">O</span><span class="k-ar">خ</span></button>
-          <button class="key" data-code="KeyP"><span class="k-main">P</span><span class="k-ar">ح</span></button>
-          <button class="key" data-code="BracketLeft"><span class="k-sub">{</span><span class="k-main">[</span><span class="k-ar">ج</span></button>
-          <button class="key" data-code="BracketRight"><span class="k-sub">}</span><span class="k-main">]</span><span class="k-ar">د</span></button>
-          <button class="key key-wide-1 key-slash" data-code="Backslash"><span class="k-sub">|</span><span class="k-main">\</span></button>
-        </div>
+      <!-- Main Keyboard & Trackpad Area -->
+      <main id="main-container">
+        <!-- Virtual 3D Mechanical Keyboard Container -->
+        <section id="keyboard-wrapper">
+          <div id="keyboard" class="laptop-keyboard chassis-3d">
+            <span class="chassis-screw tl"></span>
+            <span class="chassis-screw tr"></span>
+            <span class="chassis-screw bl"></span>
+            <span class="chassis-screw br"></span>
+            <div class="pcb-underglow"></div>
 
-        <!-- Row 2: ASDF -->
-        <div class="kb-row row-a">
-          <button class="key key-wide-2 key-caps" data-code="CapsLock">
-            <span class="caps-led"></span>
-            <span class="k-main">Caps Lock</span>
-          </button>
-          <button class="key" data-code="KeyA"><span class="k-main">A</span><span class="k-ar">ش</span></button>
-          <button class="key" data-code="KeyS"><span class="k-main">S</span><span class="k-ar">س</span></button>
-          <button class="key" data-code="KeyD"><span class="k-main">D</span><span class="k-ar">ي</span></button>
-          <button class="key" data-code="KeyF"><span class="k-main">F</span><span class="k-ar">ب</span></button>
-          <button class="key" data-code="KeyG"><span class="k-main">G</span><span class="k-ar">ل</span></button>
-          <button class="key" data-code="KeyH"><span class="k-main">H</span><span class="k-ar">ا</span></button>
-          <button class="key" data-code="KeyJ"><span class="k-main">J</span><span class="k-ar">ت</span></button>
-          <button class="key" data-code="KeyK"><span class="k-main">K</span><span class="k-ar">ن</span></button>
-          <button class="key" data-code="KeyL"><span class="k-main">L</span><span class="k-ar">م</span></button>
-          <button class="key" data-code="Semicolon"><span class="k-sub">:</span><span class="k-main">;</span><span class="k-ar">ك</span></button>
-          <button class="key" data-code="Quote"><span class="k-sub">"</span><span class="k-main">'</span><span class="k-ar">ط</span></button>
-          <button class="key key-wide-2 key-enter" data-code="Enter"><span class="k-main">Enter ↵</span></button>
-        </div>
+            <!-- Function Row -->
+            <div class="kb-row fn-row">
+              <button class="key key-fn key-esc" data-code="Escape"><span class="k-main">Esc</span></button>
+              <button class="key key-fn" data-code="F1"><span class="k-main">F1</span></button>
+              <button class="key key-fn" data-code="F2"><span class="k-main">F2</span></button>
+              <button class="key key-fn" data-code="F3"><span class="k-main">F3</span></button>
+              <button class="key key-fn" data-code="F4"><span class="k-main">F4</span></button>
+              <button class="key key-fn" data-code="F5"><span class="k-main">F5</span></button>
+              <button class="key key-fn" data-code="F6"><span class="k-main">F6</span></button>
+              <button class="key key-fn" data-code="F7"><span class="k-main">F7</span></button>
+              <button class="key key-fn" data-code="F8"><span class="k-main">F8</span></button>
+              <button class="key key-fn" data-code="F9"><span class="k-main">F9</span></button>
+              <button class="key key-fn" data-code="F10"><span class="k-main">F10</span></button>
+              <button class="key key-fn" data-code="F11"><span class="k-main">F11</span></button>
+              <button class="key key-fn" data-code="F12"><span class="k-main">F12</span></button>
+              <button class="key key-fn" data-code="Insert"><span class="k-main">Ins</span></button>
+              <button class="key key-fn key-del" data-code="Delete"><span class="k-main">Del</span></button>
+            </div>
 
-        <!-- Row 3: ZXCV -->
-        <div class="kb-row row-z">
-          <button class="key key-wide-3 key-shift" data-code="ShiftLeft"><span class="k-main">⇧ Shift</span></button>
-          <button class="key" data-code="KeyZ"><span class="k-main">Z</span><span class="k-ar">ئ</span></button>
-          <button class="key" data-code="KeyX"><span class="k-main">X</span><span class="k-ar">ء</span></button>
-          <button class="key" data-code="KeyC"><span class="k-main">C</span><span class="k-ar">ؤ</span></button>
-          <button class="key" data-code="KeyV"><span class="k-main">V</span><span class="k-ar">ر</span></button>
-          <button class="key" data-code="KeyB"><span class="k-main">B</span><span class="k-ar">لا</span></button>
-          <button class="key" data-code="KeyN"><span class="k-main">N</span><span class="k-ar">ى</span></button>
-          <button class="key" data-code="KeyM"><span class="k-main">M</span><span class="k-ar">ة</span></button>
-          <button class="key" data-code="Comma"><span class="k-sub">&lt;</span><span class="k-main">,</span><span class="k-ar">و</span></button>
-          <button class="key" data-code="Period"><span class="k-sub">&gt;</span><span class="k-main">.</span><span class="k-ar">ز</span></button>
-          <button class="key" data-code="Slash"><span class="k-sub">?</span><span class="k-main">/</span><span class="k-ar">ظ</span></button>
-          <button class="key key-nav key-arrow" data-code="ArrowUp"><span class="k-main">▲</span></button>
-          <button class="key key-wide-2 key-shift" data-code="ShiftRight"><span class="k-main">⇧ Shift</span></button>
-        </div>
+            <!-- Number Row -->
+            <div class="kb-row num-row">
+              <button class="key key-accent" data-code="Backquote"><span class="k-sub">~</span><span class="k-main">`</span><span class="k-ar">ذ</span></button>
+              <button class="key" data-code="Digit1"><span class="k-sub">!</span><span class="k-main">1</span><span class="k-ar">١</span></button>
+              <button class="key" data-code="Digit2"><span class="k-sub">@</span><span class="k-main">2</span><span class="k-ar">٢</span></button>
+              <button class="key" data-code="Digit3"><span class="k-sub">#</span><span class="k-main">3</span><span class="k-ar">٣</span></button>
+              <button class="key" data-code="Digit4"><span class="k-sub">$</span><span class="k-main">4</span><span class="k-ar">٤</span></button>
+              <button class="key" data-code="Digit5"><span class="k-sub">%</span><span class="k-main">5</span><span class="k-ar">٥</span></button>
+              <button class="key" data-code="Digit6"><span class="k-sub">^</span><span class="k-main">6</span><span class="k-ar">٦</span></button>
+              <button class="key" data-code="Digit7"><span class="k-sub">&amp;</span><span class="k-main">7</span><span class="k-ar">٧</span></button>
+              <button class="key" data-code="Digit8"><span class="k-sub">*</span><span class="k-main">8</span><span class="k-ar">٨</span></button>
+              <button class="key" data-code="Digit9"><span class="k-sub">(</span><span class="k-main">9</span><span class="k-ar">٩</span></button>
+              <button class="key" data-code="Digit0"><span class="k-sub">)</span><span class="k-main">0</span><span class="k-ar">٠</span></button>
+              <button class="key" data-code="Minus"><span class="k-sub">_</span><span class="k-main">-</span></button>
+              <button class="key" data-code="Equal"><span class="k-sub">+</span><span class="k-main">=</span></button>
+              <button class="key key-wide-1 key-backspace" data-code="Backspace"><span class="k-main">⌫ Backspace</span></button>
+            </div>
 
-        <!-- Row 4: Bottom Modifiers & Space -->
-        <div class="kb-row row-bottom">
-          <button class="key key-mod" data-code="ControlLeft"><span class="k-main">Ctrl</span></button>
-          <button class="key key-mod" data-code="MetaLeft"><span class="k-main">⊞ Win</span></button>
-          <button class="key key-mod" data-code="AltLeft"><span class="k-main">Alt</span></button>
-          <button class="key key-space" data-code="Space"><span class="k-main">Space</span></button>
-          <button class="key key-mod" data-code="AltRight"><span class="k-main">Alt Gr</span></button>
-          <button class="key key-mod" data-code="ContextMenu"><span class="k-main">≣ Menu</span></button>
-          <button class="key key-mod" data-code="ControlRight"><span class="k-main">Ctrl</span></button>
-          <button class="key key-nav key-arrow" data-code="ArrowLeft"><span class="k-main">◀</span></button>
-          <button class="key key-nav key-arrow" data-code="ArrowDown"><span class="k-main">▼</span></button>
-          <button class="key key-nav key-arrow" data-code="ArrowRight"><span class="k-main">▶</span></button>
-        </div>
+            <!-- Row 1: QWERTY -->
+            <div class="kb-row row-q">
+              <button class="key key-wide-1 key-tab" data-code="Tab"><span class="k-main">Tab ⇥</span></button>
+              <button class="key" data-code="KeyQ"><span class="k-main">Q</span><span class="k-ar">ض</span></button>
+              <button class="key" data-code="KeyW"><span class="k-main">W</span><span class="k-ar">ص</span></button>
+              <button class="key" data-code="KeyE"><span class="k-main">E</span><span class="k-ar">ث</span></button>
+              <button class="key" data-code="KeyR"><span class="k-main">R</span><span class="k-ar">ق</span></button>
+              <button class="key" data-code="KeyT"><span class="k-main">T</span><span class="k-ar">ف</span></button>
+              <button class="key" data-code="KeyY"><span class="k-main">Y</span><span class="k-ar">غ</span></button>
+              <button class="key" data-code="KeyU"><span class="k-main">U</span><span class="k-ar">ع</span></button>
+              <button class="key" data-code="KeyI"><span class="k-main">I</span><span class="k-ar">ه</span></button>
+              <button class="key" data-code="KeyO"><span class="k-main">O</span><span class="k-ar">خ</span></button>
+              <button class="key" data-code="KeyP"><span class="k-main">P</span><span class="k-ar">ح</span></button>
+              <button class="key" data-code="BracketLeft"><span class="k-sub">{</span><span class="k-main">[</span><span class="k-ar">ج</span></button>
+              <button class="key" data-code="BracketRight"><span class="k-sub">}</span><span class="k-main">]</span><span class="k-ar">د</span></button>
+              <button class="key key-wide-1 key-slash" data-code="Backslash"><span class="k-sub">|</span><span class="k-main">\</span></button>
+            </div>
 
-        <!-- Side Navigation Cluster -->
-        <div class="kb-row nav-cluster-row">
-          <button class="key key-nav-btn" data-code="Home"><span class="k-main">Home</span></button>
-          <button class="key key-nav-btn" data-code="End"><span class="k-main">End</span></button>
-          <button class="key key-nav-btn" data-code="PageUp"><span class="k-main">PgUp</span></button>
-          <button class="key key-nav-btn" data-code="PageDown"><span class="k-main">PgDn</span></button>
-          <button class="key key-nav-btn" data-code="PrintScreen"><span class="k-main">PrtSc</span></button>
-        </div>
-      </div>
-    </section>
+            <!-- Row 2: ASDF -->
+            <div class="kb-row row-a">
+              <button class="key key-wide-2 key-caps" data-code="CapsLock">
+                <span class="caps-led"></span>
+                <span class="k-main">Caps Lock</span>
+              </button>
+              <button class="key" data-code="KeyA"><span class="k-main">A</span><span class="k-ar">ش</span></button>
+              <button class="key" data-code="KeyS"><span class="k-main">S</span><span class="k-ar">س</span></button>
+              <button class="key" data-code="KeyD"><span class="k-main">D</span><span class="k-ar">ي</span></button>
+              <button class="key" data-code="KeyF"><span class="k-main">F</span><span class="k-ar">ب</span></button>
+              <button class="key" data-code="KeyG"><span class="k-main">G</span><span class="k-ar">ل</span></button>
+              <button class="key" data-code="KeyH"><span class="k-main">H</span><span class="k-ar">ا</span></button>
+              <button class="key" data-code="KeyJ"><span class="k-main">J</span><span class="k-ar">ت</span></button>
+              <button class="key" data-code="KeyK"><span class="k-main">K</span><span class="k-ar">ن</span></button>
+              <button class="key" data-code="KeyL"><span class="k-main">L</span><span class="k-ar">م</span></button>
+              <button class="key" data-code="Semicolon"><span class="k-sub">:</span><span class="k-main">;</span><span class="k-ar">ك</span></button>
+              <button class="key" data-code="Quote"><span class="k-sub">"</span><span class="k-main">'</span><span class="k-ar">ط</span></button>
+              <button class="key key-wide-2 key-enter" data-code="Enter"><span class="k-main">Enter ↵</span></button>
+            </div>
 
-    <!-- Virtual Laptop Touchpad -->
-    <section id="touchpad-wrapper">
-      <div id="touchpad" class="laptop-trackpad">
-        <div class="trackpad-surface" id="pad-surface">
-          <div class="pad-guide">
-            <span class="guide-text">Touchpad • 1-Finger Pointer / Tap • 2-Finger Scroll</span>
+            <!-- Row 3: ZXCV -->
+            <div class="kb-row row-z">
+              <button class="key key-wide-3 key-shift" data-code="ShiftLeft"><span class="k-main">⇧ Shift</span></button>
+              <button class="key" data-code="KeyZ"><span class="k-main">Z</span><span class="k-ar">ئ</span></button>
+              <button class="key" data-code="KeyX"><span class="k-main">X</span><span class="k-ar">ء</span></button>
+              <button class="key" data-code="KeyC"><span class="k-main">C</span><span class="k-ar">ؤ</span></button>
+              <button class="key" data-code="KeyV"><span class="k-main">V</span><span class="k-ar">ر</span></button>
+              <button class="key" data-code="KeyB"><span class="k-main">B</span><span class="k-ar">لا</span></button>
+              <button class="key" data-code="KeyN"><span class="k-main">N</span><span class="k-ar">ى</span></button>
+              <button class="key" data-code="KeyM"><span class="k-main">M</span><span class="k-ar">ة</span></button>
+              <button class="key" data-code="Comma"><span class="k-sub">&lt;</span><span class="k-main">,</span><span class="k-ar">و</span></button>
+              <button class="key" data-code="Period"><span class="k-sub">&gt;</span><span class="k-main">.</span><span class="k-ar">ز</span></button>
+              <button class="key" data-code="Slash"><span class="k-sub">?</span><span class="k-main">/</span><span class="k-ar">ظ</span></button>
+              <button class="key key-nav key-arrow" data-code="ArrowUp"><span class="k-main">▲</span></button>
+              <button class="key key-wide-2 key-shift" data-code="ShiftRight"><span class="k-main">⇧ Shift</span></button>
+            </div>
+
+            <!-- Row 4: Bottom Modifiers & Space -->
+            <div class="kb-row row-bottom">
+              <button class="key key-mod" data-code="ControlLeft"><span class="k-main">Ctrl</span></button>
+              <button class="key key-mod" data-code="MetaLeft"><span class="k-main">⊞ Win</span></button>
+              <button class="key key-mod" data-code="AltLeft"><span class="k-main">Alt</span></button>
+              <button class="key key-space" data-code="Space"><span class="k-main">Space</span></button>
+              <button class="key key-mod" data-code="AltRight"><span class="k-main">Alt Gr</span></button>
+              <button class="key key-mod" data-code="ContextMenu"><span class="k-main">≣ Menu</span></button>
+              <button class="key key-mod" data-code="ControlRight"><span class="k-main">Ctrl</span></button>
+              <button class="key key-nav key-arrow" data-code="ArrowLeft"><span class="k-main">◀</span></button>
+              <button class="key key-nav key-arrow" data-code="ArrowDown"><span class="k-main">▼</span></button>
+              <button class="key key-nav key-arrow" data-code="ArrowRight"><span class="k-main">▶</span></button>
+            </div>
+
+            <!-- Side Navigation Cluster -->
+            <div class="kb-row nav-cluster-row">
+              <button class="key key-nav-btn" data-code="Home"><span class="k-main">Home</span></button>
+              <button class="key key-nav-btn" data-code="End"><span class="k-main">End</span></button>
+              <button class="key key-nav-btn" data-code="PageUp"><span class="k-main">PgUp</span></button>
+              <button class="key key-nav-btn" data-code="PageDown"><span class="k-main">PgDn</span></button>
+              <button class="key key-nav-btn" data-code="PrintScreen"><span class="k-main">PrtSc</span></button>
+            </div>
           </div>
-          <div id="touch-indicator" class="touch-indicator"></div>
-        </div>
-        <div class="trackpad-buttons">
-          <button id="btn-left-click" class="pad-btn left-click">
-            <span>Left Click</span>
-          </button>
-          <button id="btn-right-click" class="pad-btn right-click">
-            <span>Right Click</span>
-          </button>
-        </div>
+        </section>
+
+        <!-- Virtual Laptop Touchpad -->
+        <section id="touchpad-wrapper">
+          <div id="touchpad" class="laptop-trackpad">
+            <div class="trackpad-surface" id="pad-surface">
+              <div class="pad-guide">
+                <span class="guide-text">Touchpad • 1-Finger Pointer / Tap • 2-Finger Scroll</span>
+              </div>
+              <div id="touch-indicator" class="touch-indicator"></div>
+            </div>
+            <div class="trackpad-buttons">
+              <button id="btn-left-click" class="pad-btn left-click">
+                <span>Left Click</span>
+              </button>
+              <button id="btn-right-click" class="pad-btn right-click">
+                <span>Right Click</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Independent Live Side Website Pane (completely separate from shortcut buttons) -->
+    <aside id="web-pane" class="web-pane hidden" aria-label="Side Browser">
+      <div class="web-toolbar">
+        <button id="web-back-btn" class="web-tool-btn" title="Back">◀</button>
+        <button id="web-reload-btn" class="web-tool-btn" title="Reload">↻</button>
+        <input id="web-url-input" class="web-url-input" type="text" placeholder="Enter website URL or search..." value="https://en.m.wikipedia.org" autocomplete="off" spellcheck="false">
+        <button id="web-go-btn" class="web-tool-btn primary" title="Open URL">Go</button>
+        <button id="web-proxy-btn" class="web-tool-btn" title="Compatibility Proxy (Bypass Frame Block)">🔓</button>
+        <button id="web-resize-btn" class="web-tool-btn" title="Cycle Panel Width">⇄</button>
+        <button id="web-external-btn" class="web-tool-btn" title="Open in New Tab">↗</button>
+        <button id="web-host-btn" class="web-tool-btn" title="Open URL on Connected Tablet">📺</button>
+        <button id="web-close-btn" class="web-tool-btn danger" title="Close Side Website">✕</button>
       </div>
-    </section>
-  </main>
+      <div id="web-status-bar" class="web-status-bar">
+        <span id="web-status-text">Direct Live Embed • Toggle 🔓 if a site blocks framing</span>
+      </div>
+      <div class="web-frame-wrap">
+        <iframe
+          id="web-iframe"
+          class="web-iframe"
+          title="Side Website Viewer"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
+          allow="autoplay; fullscreen; encrypted-media; picture-in-picture">
+        </iframe>
+      </div>
+    </aside>
+  </div>
 
   <!-- Pairing Authentication Modal -->
   <div id="auth-modal" class="modal-overlay hidden">
@@ -251,11 +311,70 @@
 
   <!-- Settings Modal -->
   <div id="settings-modal" class="modal-overlay hidden">
-    <div class="modal-card">
+    <div class="modal-card modal-scroll">
       <div class="modal-header">
-        <h3>TouchKey Preferences</h3>
+        <h3>Keyboard Studio Preferences</h3>
         <button id="close-settings-btn" class="close-x">&times;</button>
       </div>
+
+      <div class="setting-section-title">Mechanical Sound &amp; Feel</div>
+      <div class="setting-item">
+        <label>Mechanical Audio Click</label>
+        <input type="checkbox" id="sound-toggle" checked>
+      </div>
+      <div class="setting-item">
+        <label>Switch Sound Profile</label>
+        <select id="sound-profile-select">
+          <option value="mx-blue">Cherry MX Blue (Crisp Click)</option>
+          <option value="mx-brown">Cherry MX Brown (Tactile)</option>
+          <option value="creamy-thock">Creamy Linear Thock</option>
+          <option value="typewriter">Retro Typewriter</option>
+          <option value="silent">Damped Silent Switch</option>
+        </select>
+      </div>
+      <div class="setting-item">
+        <label>Click Volume</label>
+        <div class="range-wrap">
+          <input type="range" id="sound-volume-slider" min="0.1" max="1.0" step="0.05" value="0.75">
+          <span id="sound-volume-val">75%</span>
+        </div>
+      </div>
+      <div class="setting-item">
+        <label>Haptic Vibration Feedback</label>
+        <input type="checkbox" id="haptic-toggle" checked>
+      </div>
+
+      <div class="setting-section-title">3D RGB Lighting</div>
+      <div class="setting-item">
+        <label>RGB Light Effect</label>
+        <select id="light-mode-select">
+          <option value="light-aura">Reactive Key Aura</option>
+          <option value="light-wave">Rainbow RGB Wave</option>
+          <option value="light-breathe">Breathing Pulse</option>
+          <option value="light-solid">Solid Neon Backlight</option>
+          <option value="light-off">Stealth Off</option>
+        </select>
+      </div>
+      <div class="setting-item">
+        <label>RGB Key Color</label>
+        <select id="rgb-theme-select">
+          <option value="theme-rgb-cyan">Electric Cyan</option>
+          <option value="theme-rgb-purple">Neon Violet</option>
+          <option value="theme-rgb-emerald">Matrix Green</option>
+          <option value="theme-rgb-amber">Sunset Amber</option>
+          <option value="theme-rgb-crimson">Crimson Red</option>
+          <option value="theme-rgb-ice">Arctic Ice White</option>
+        </select>
+      </div>
+      <div class="setting-item">
+        <label>Backlight Brightness</label>
+        <div class="range-wrap">
+          <input type="range" id="brightness-slider" min="0.2" max="1.0" step="0.1" value="0.9">
+          <span id="brightness-val">90%</span>
+        </div>
+      </div>
+
+      <div class="setting-section-title">Trackpad &amp; Sync</div>
       <div class="setting-item">
         <label>Pointer Sensitivity</label>
         <div class="range-wrap">
@@ -272,24 +391,51 @@
         <input type="checkbox" id="tap-click-toggle" checked>
       </div>
       <div class="setting-item">
-        <label>Haptic Vibration Feedback</label>
-        <input type="checkbox" id="haptic-toggle" checked>
+        <label>Share Host App (APK)</label>
+        <a id="download-apk-link" href="/touchkey.apk" class="mini-action-link">Download APK ⬇</a>
       </div>
-      <div class="setting-item">
-        <label>Mechanical Audio Click</label>
-        <input type="checkbox" id="sound-toggle" checked>
+
+      <button id="save-settings-btn" class="submit-btn">Done</button>
+    </div>
+  </div>
+
+  <!-- Add / Edit Website Shortcut Modal -->
+  <div id="shortcut-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="shortcut-modal-title">Add Glowing Site Shortcut</h3>
+        <button id="close-shortcut-modal-btn" class="close-x">&times;</button>
       </div>
-      <div class="setting-item">
-        <label>RGB Key Backlight</label>
-        <select id="rgb-theme-select">
-          <option value="theme-rgb-cyan">Electric Cyan</option>
-          <option value="theme-rgb-purple">Neon Violet</option>
-          <option value="theme-rgb-emerald">Matrix Green</option>
-          <option value="theme-rgb-amber">Sunset Amber</option>
-          <option value="theme-dark-minimal">Stealth Black (Off)</option>
+
+      <div class="form-field">
+        <label for="sc-name-input">Name</label>
+        <input type="text" id="sc-name-input" class="text-input" placeholder="e.g. YouTube">
+      </div>
+      <div class="form-field">
+        <label for="sc-url-input">Website URL</label>
+        <input type="text" id="sc-url-input" class="text-input" placeholder="https://www.youtube.com">
+      </div>
+      <div class="form-field">
+        <label for="sc-icon-input">Icon Image URL or Emoji (optional)</label>
+        <input type="text" id="sc-icon-input" class="text-input" placeholder="Leave blank for auto website logo">
+      </div>
+      <div class="form-field">
+        <label for="sc-glow-select">Button LED Glow Color</label>
+        <select id="sc-glow-select" class="text-input">
+          <option value="#4deeea">Electric Cyan</option>
+          <option value="#ff3b5c">Crimson Red</option>
+          <option value="#10b981">Emerald Green</option>
+          <option value="#38bdf8">Sky Blue</option>
+          <option value="#b026ff">Neon Violet</option>
+          <option value="#ff9f1c">Amber Gold</option>
+          <option value="#f472b6">Hot Pink</option>
         </select>
       </div>
-      <button id="save-settings-btn" class="submit-btn">Done</button>
+
+      <div class="modal-actions-row">
+        <button id="delete-shortcut-btn" class="danger-btn hidden">Delete</button>
+        <button id="save-shortcut-btn" class="submit-btn flex-1">Save Shortcut</button>
+      </div>
     </div>
   </div>
 
