@@ -77,4 +77,29 @@ class ExampleUnitTest {
         assertEquals(Pair(0x00.toByte(), 0x04.toByte()), lowerA)
         assertTrue(com.example.bluetooth.BluetoothHidBridge.COMBO_HID_DESCRIPTOR.isNotEmpty())
     }
+
+    @Test
+    fun testAppUpdateManagerHelpers() {
+        assertTrue(com.example.update.AppUpdateManager.isRemoteVersionNewer("v1.3", "1.2"))
+        assertTrue(com.example.update.AppUpdateManager.isRemoteVersionNewer("2.0.0", "1.9"))
+        assertTrue(!com.example.update.AppUpdateManager.isRemoteVersionNewer("1.2", "1.2"))
+        assertTrue(!com.example.update.AppUpdateManager.isRemoteVersionNewer("v1.1", "1.2"))
+
+        assertEquals(
+            com.example.update.UpdateSourceType.GITHUB_REPO,
+            com.example.update.AppUpdateManager.parseSourceType("ahmed/touchkey")
+        )
+        assertEquals(
+            com.example.update.UpdateSourceType.TOUCHKEY_HOST,
+            com.example.update.AppUpdateManager.parseSourceType("192.168.1.15")
+        )
+        assertEquals(
+            com.example.update.UpdateSourceType.DIRECT_APK_URL,
+            com.example.update.AppUpdateManager.parseSourceType("https://example.com/touchkey.apk")
+        )
+        assertEquals(
+            "ahmed/touchkey",
+            com.example.update.AppUpdateManager.extractGithubOwnerRepo("https://github.com/ahmed/touchkey")
+        )
+    }
 }

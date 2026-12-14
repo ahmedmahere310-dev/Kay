@@ -348,12 +348,18 @@
     }
   }
 
+  let pingTickCount = 0;
   function startPing() {
     stopPing();
+    pingTickCount = 0;
     pingInterval = setInterval(() => {
       if (isConnected && ws && ws.readyState === WebSocket.OPEN) {
         lastPingTime = Date.now();
         sendRaw({ type: 'ping', timestamp: lastPingTime });
+        pingTickCount++;
+        if (pingTickCount % 4 === 0) {
+          checkHostUpdateVersion();
+        }
       }
     }, 3000);
   }

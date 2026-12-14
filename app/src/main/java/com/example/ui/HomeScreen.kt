@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Warning
@@ -58,11 +59,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Slider
@@ -92,6 +96,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.input.ActivityLogEntry
 import com.example.server.ConnectedClient
+import com.example.update.UpdateCheckResult
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoralRed
 import com.example.ui.theme.CyanGlow
@@ -141,6 +146,16 @@ fun HomeScreen(viewModel: TouchKeyViewModel) {
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { viewModel.setUpdateDialogVisible(true) },
+                        modifier = Modifier.testTag("top_update_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdate,
+                            contentDescription = "Check In-App Update",
+                            tint = CyanPrimary
+                        )
+                    }
                     val statusText = if (state.isServerRunning) "SERVER ONLINE" else "SERVER OFFLINE"
                     val statusColor = if (state.isServerRunning) NeonEmerald else TextMuted
                     Surface(
@@ -287,6 +302,16 @@ fun HomeScreen(viewModel: TouchKeyViewModel) {
             viewModel = viewModel,
             context = context,
             onDismiss = { viewModel.setBtBridgeDialogVisible(false) }
+        )
+    }
+
+    // In-App Update Dialog
+    if (state.isUpdateDialogVisible) {
+        AppUpdateDialog(
+            state = state,
+            viewModel = viewModel,
+            context = context,
+            onDismiss = { viewModel.setUpdateDialogVisible(false) }
         )
     }
 }
@@ -624,6 +649,15 @@ fun DashboardTab(
             ConnectedClientsCard(
                 clients = state.connectedClients,
                 onDisconnect = { id -> viewModel.disconnectClient(id) }
+            )
+        }
+
+        // 5. In-App Update Card
+        item {
+            AppUpdateCard(
+                versionLabel = state.currentVersionLabel,
+                savedSource = state.updateSourceInput,
+                onOpenUpdateDialog = { viewModel.setUpdateDialogVisible(true) }
             )
         }
     }
@@ -1917,3 +1951,221 @@ fun BluetoothBridgeSetupDialog(
         }
     }
 }
+
+@Composable
+fun AppUpdateCard(
+    versionLabel: String,
+    savedSource: String,
+    onOpenUpdateDialog: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = DarkCard),
+        border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+        modifier = Modifier.fillMaxWidth().testTag("app_update_card")
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(CyanGlow),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = CyanPrimary, modifier = Modifier.size(20.dp))
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "In-App Update ($versionLabel)",
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        fontSize = 13.sp
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (savedSource.isNotBlank()) "Source: $savedSource" else "Download newer APK via GitHub Release or another TouchKey Wi-Fi device",
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = onOpenUpdateDialog,
+                colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary, contentColor = Color(0xFF090C12)),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.height(36.dp).testTag("check_update_open_button")
+            ) {
+                Text("Update", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun AppUpdateDialog(
+    state: TouchKeyUiState,
+    viewModel: TouchKeyViewModel,
+    context: Context,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = DarkCard,
+            border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+            modifier = Modifier.fillMaxWidth().testTag("app_update_dialog")
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = CyanPrimary, modifier = Modifier.size(22.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text("Download Update Inside App", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 15.sp)
+                        Text("Installed: ${state.currentVersionLabel}", color = CyanPrimary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+
+                Text(
+                    text = "Enter a GitHub repository (owner/repo), another TouchKey device IP on Wi-Fi (e.g. 192.168.1.5), or a direct .apk link:",
+                    color = TextSecondary,
+                    fontSize = 11.sp
+                )
+
+                OutlinedTextField(
+                    value = state.updateSourceInput,
+                    onValueChange = { viewModel.setUpdateSourceInput(it) },
+                    singleLine = true,
+                    placeholder = { Text("owner/repo or 192.168.1.x or https://.../app.apk", fontSize = 11.sp, color = TextMuted) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyanPrimary,
+                        unfocusedBorderColor = DarkBorder,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        cursorColor = CyanPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("update_source_input")
+                )
+
+                Button(
+                    onClick = { viewModel.checkForAppUpdate() },
+                    enabled = !state.isCheckingUpdate,
+                    colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary, contentColor = Color(0xFF090C12)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("check_update_submit_button")
+                ) {
+                    if (state.isCheckingUpdate) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF090C12))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Checking...", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Check for Update", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+
+                when (val res = state.updateResult) {
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        Surface(
+                            color = NeonEmerald.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, NeonEmerald.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("New Update Available: ${res.versionName}", color = NeonEmerald, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                if (res.sourceLabel.isNotBlank()) {
+                                    Text(res.sourceLabel, color = TextSecondary, fontSize = 10.sp)
+                                }
+                                if (res.releaseNotes.isNotBlank()) {
+                                    Text(res.releaseNotes, color = TextPrimary, fontSize = 11.sp, maxLines = 4)
+                                }
+                                Button(
+                                    onClick = {
+                                        if (!viewModel.downloadAppUpdate(res.downloadUrl)) {
+                                            Toast.makeText(context, "Could not open download link.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonEmerald, contentColor = Color(0xFF090C12)),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("download_update_button")
+                                ) {
+                                    Text("Download & Install APK", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    is UpdateCheckResult.ReadyDirectUrl -> {
+                        Surface(
+                            color = TechBlue.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, TechBlue.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(res.sizeText, color = CyanPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Button(
+                                    onClick = {
+                                        if (!viewModel.downloadAppUpdate(res.downloadUrl)) {
+                                            Toast.makeText(context, "Could not open download link.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary, contentColor = Color(0xFF090C12)),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("download_direct_apk_button")
+                                ) {
+                                    Text("Download & Install APK", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        Surface(
+                            color = DarkDeck,
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, NeonEmerald.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(res.message, color = TextPrimary, fontSize = 11.sp, modifier = Modifier.padding(10.dp))
+                        }
+                    }
+                    is UpdateCheckResult.Error -> {
+                        Surface(
+                            color = CoralRed.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CoralRed.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(res.message, color = TextPrimary, fontSize = 11.sp, modifier = Modifier.padding(10.dp))
+                        }
+                    }
+                    null -> {}
+                }
+
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = DarkDeck, contentColor = TextPrimary),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Close", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+

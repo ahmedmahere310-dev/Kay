@@ -2,6 +2,7 @@ package com.example.server
 
 import android.content.Context
 import android.util.Log
+import com.example.BuildConfig
 import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
@@ -166,7 +167,7 @@ class HttpStaticServer(
     }
 
     private fun serveStatus(out: OutputStream, headOnly: Boolean = false) {
-        val json = "{\"status\":\"running\",\"wsPort\":$wsPort,\"version\":\"$serverVersion\"}"
+        val json = "{\"status\":\"running\",\"wsPort\":$wsPort,\"version\":\"$serverVersion\",\"versionCode\":${BuildConfig.VERSION_CODE},\"versionName\":\"${BuildConfig.VERSION_NAME}\",\"apkUrl\":\"/touchkey.apk\"}"
         val bytes = json.toByteArray(Charsets.UTF_8)
         val headers = "HTTP/1.1 200 OK\r\n" +
                 "Content-Type: application/json\r\n" +

@@ -15,6 +15,8 @@ import com.example.input.SystemDriverClient
 import com.example.server.ConnectedClient
 import com.example.server.NetworkUtils
 import com.example.service.TouchKeyServerService
+import com.example.update.AppUpdateManager
+import com.example.update.UpdateCheckResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +44,11 @@ data class TouchKeyUiState(
     val isQrExpanded: Boolean = false,
     val isDriverDialogVisible: Boolean = false,
     val isBtBridgeDialogVisible: Boolean = false,
+    val isUpdateDialogVisible: Boolean = false,
+    val updateSourceInput: String = "",
+    val isCheckingUpdate: Boolean = false,
+    val updateResult: UpdateCheckResult? = null,
+    val currentVersionLabel: String = "",
     val adbActivationCommand: String = "",
     val currentTab: Int = 0 // 0: Dashboard, 1: Live Logs, 2: System & Guide
 )
@@ -53,6 +60,7 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
 
     private val btBridge = BluetoothHidBridge.getInstance(application)
     val btBridgeState: StateFlow<BluetoothBridgeState> = btBridge.state
+    private val updateManager = AppUpdateManager(application)
 
     private var probeDriver: SystemDriverClient? = null
 
@@ -60,7 +68,9 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
         val driver = SystemDriverClient(application)
         probeDriver = driver
         _uiState.value = _uiState.value.copy(
-            adbActivationCommand = driver.getAdbActivationCommand()
+            adbActivationCommand = driver.getAdbActivationCommand(),
+            updateSourceInput = updateManager.getSavedSource(),
+            currentVersionLabel = updateManager.currentVersionLabel()
         )
         refreshCapabilities()
         startPeriodicSync()
@@ -194,6 +204,30 @@ class TouchKeyViewModel(application: Application) : AndroidViewModel(application
     fun setBtBridgeDialogVisible(visible: Boolean) {
         btBridge.refreshStatus()
         _uiState.value = _uiState.value.copy(isBtBridgeDialogVisible = visible)
+    }
+
+    fun setUpdateDialogVisible(visible: Boolean) {
+        _uiState.value = _uiState.value.copy(isUpdateDialogVisible = visible)
+    }
+
+    fun setUpdateSourceInput(value: String) {
+        _uiState.value = _uiState.value.copy(updateSourceInput = value)
+    }
+
+    fun checkForAppUpdate(sourceOverride: String? = null) {
+        val source = sourceOverride ?: _uiState.value.updateSourceInput
+        if (sourceOverride != null) {
+            _uiState.value = _uiState.value.copy(updateSourceInput = sourceOverride)
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isCheckingUpdate = true, updateResult = null)
+            val result = updateManager.checkForUpdate(source)
+            _uiState.value = _uiState.value.copy(isCheckingUpdate = false, updateResult = result)
+        }
+    }
+
+    fun downloadAppUpdate(url: String): Boolean {
+        return updateManager.openUpdateInBrowser(url)
     }
 
     fun startBluetoothBridge() {
