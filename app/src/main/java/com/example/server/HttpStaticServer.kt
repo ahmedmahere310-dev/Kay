@@ -90,7 +90,7 @@ class HttpStaticServer(
 
     private fun handleClient(socket: Socket) {
         try {
-            socket.soTimeout = 12000
+            socket.soTimeout = 15000
             val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
             val out = socket.getOutputStream()
 
@@ -98,22 +98,35 @@ class HttpStaticServer(
             val parts = requestLine.split(" ")
             if (parts.size < 2) return
 
-            val method = parts[0]
+            val method = parts[0].uppercase()
             val fullPath = parts[1]
             val path = fullPath.substringBefore("?")
 
-            if (method.equals("GET", ignoreCase = true)) {
+            val headers = mutableMapOf<String, String>()
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isEmpty()) break
+                val colonIdx = line.indexOf(':')
+                if (colonIdx > 0) {
+                    val key = line.substring(0, colonIdx).trim().lowercase()
+                    val value = line.substring(colonIdx + 1).trim()
+                    headers[key] = value
+                }
+            }
+
+            val isHead = method == "HEAD"
+            if (method == "GET" || isHead) {
                 when {
-                    path == "/" || path == "/index.html" -> serveAsset(out, "web/index.html", "text/html; charset=utf-8")
-                    path == "/style.css" -> serveAsset(out, "web/style.css", "text/css; charset=utf-8")
-                    path == "/app.js" -> serveAsset(out, "web/app.js", "application/javascript; charset=utf-8")
-                    path == "/manifest.json" -> serveAsset(out, "web/manifest.json", "application/json")
-                    path == "/api/status" -> serveStatus(out)
+                    path == "/" || path == "/index.html" -> serveAsset(out, "web/index.html", "text/html; charset=utf-8", isHead)
+                    path == "/style.css" -> serveAsset(out, "web/style.css", "text/css; charset=utf-8", isHead)
+                    path == "/app.js" -> serveAsset(out, "web/app.js", "application/javascript; charset=utf-8", isHead)
+                    path == "/manifest.json" -> serveAsset(out, "web/manifest.json", "application/json", isHead)
+                    path == "/api/status" -> serveStatus(out, isHead)
                     path == "/api/proxy" -> handleProxy(out, fullPath)
-                    path == "/touchkey.apk" -> serveHostApk(out)
+                    path == "/touchkey.apk" -> serveHostApk(out, headers["range"], isHead)
                     path.startsWith("/assets/") -> {
                         val filename = "web" + path
-                        serveAsset(out, filename, getMimeType(path))
+                        serveAsset(out, filename, getMimeType(path), isHead)
                     }
                     else -> serve404(out)
                 }
@@ -130,7 +143,7 @@ class HttpStaticServer(
         }
     }
 
-    private fun serveAsset(out: OutputStream, assetPath: String, mimeType: String) {
+    private fun serveAsset(out: OutputStream, assetPath: String, mimeType: String, headOnly: Boolean = false) {
         try {
             val inputStream: InputStream = context.assets.open(assetPath)
             val bytes = inputStream.readBytes()
@@ -144,13 +157,15 @@ class HttpStaticServer(
                     "Connection: close\r\n\r\n"
 
             out.write(headers.toByteArray(Charsets.UTF_8))
-            out.write(bytes)
+            if (!headOnly) {
+                out.write(bytes)
+            }
         } catch (e: Exception) {
             serve404(out)
         }
     }
 
-    private fun serveStatus(out: OutputStream) {
+    private fun serveStatus(out: OutputStream, headOnly: Boolean = false) {
         val json = "{\"status\":\"running\",\"wsPort\":$wsPort,\"version\":\"$serverVersion\"}"
         val bytes = json.toByteArray(Charsets.UTF_8)
         val headers = "HTTP/1.1 200 OK\r\n" +
@@ -160,10 +175,12 @@ class HttpStaticServer(
                 "Cache-Control: no-cache, no-store, must-revalidate\r\n" +
                 "Connection: close\r\n\r\n"
         out.write(headers.toByteArray(Charsets.UTF_8))
-        out.write(bytes)
+        if (!headOnly) {
+            out.write(bytes)
+        }
     }
 
-    private fun serveHostApk(out: OutputStream) {
+    private fun serveHostApk(out: OutputStream, rangeHeader: String?, headOnly: Boolean = false) {
         try {
             val apkPath = context.applicationInfo?.sourceDir ?: run {
                 serve404(out)
@@ -174,19 +191,62 @@ class HttpStaticServer(
                 serve404(out)
                 return
             }
-            val headers = "HTTP/1.1 200 OK\r\n" +
+
+            val totalLen = apkFile.length()
+            var start = 0L
+            var end = totalLen - 1
+            var isPartial = false
+
+            if (!rangeHeader.isNullOrBlank() && rangeHeader.startsWith("bytes=")) {
+                val rangeSpec = rangeHeader.removePrefix("bytes=").substringBefore(",").trim()
+                val dashIdx = rangeSpec.indexOf('-')
+                if (dashIdx >= 0) {
+                    val startStr = rangeSpec.substring(0, dashIdx).trim()
+                    val endStr = rangeSpec.substring(dashIdx + 1).trim()
+                    val parsedStart = startStr.toLongOrNull()
+                    val parsedEnd = endStr.toLongOrNull()
+                    if (parsedStart != null) {
+                        start = parsedStart.coerceIn(0L, totalLen - 1)
+                        end = (parsedEnd ?: (totalLen - 1)).coerceIn(start, totalLen - 1)
+                        isPartial = true
+                    }
+                }
+            }
+
+            val contentLen = (end - start + 1).coerceAtLeast(0L)
+            val statusLine = if (isPartial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n"
+            val rangeRespHeader = if (isPartial) "Content-Range: bytes $start-$end/$totalLen\r\n" else ""
+
+            val headers = statusLine +
                     "Content-Type: application/vnd.android.package-archive\r\n" +
                     "Content-Disposition: attachment; filename=\"touchkey-wireless.apk\"\r\n" +
-                    "Content-Length: ${apkFile.length()}\r\n" +
+                    "Accept-Ranges: bytes\r\n" +
+                    rangeRespHeader +
+                    "Content-Length: $contentLen\r\n" +
                     "Access-Control-Allow-Origin: *\r\n" +
                     "Cache-Control: no-cache\r\n" +
                     "Connection: close\r\n\r\n"
             out.write(headers.toByteArray(Charsets.UTF_8))
-            FileInputStream(apkFile).use { fis ->
-                val buffer = ByteArray(16 * 1024)
-                var read: Int
-                while (fis.read(buffer).also { read = it } != -1) {
-                    out.write(buffer, 0, read)
+
+            if (!headOnly && contentLen > 0L) {
+                FileInputStream(apkFile).use { fis ->
+                    if (start > 0L) {
+                        var toSkip = start
+                        while (toSkip > 0L) {
+                            val skipped = fis.skip(toSkip)
+                            if (skipped <= 0L) break
+                            toSkip -= skipped
+                        }
+                    }
+                    val buffer = ByteArray(16 * 1024)
+                    var remaining = contentLen
+                    while (remaining > 0L) {
+                        val toRead = minOf(buffer.size.toLong(), remaining).toInt()
+                        val read = fis.read(buffer, 0, toRead)
+                        if (read == -1) break
+                        out.write(buffer, 0, read)
+                        remaining -= read
+                    }
                 }
             }
         } catch (e: Exception) {
