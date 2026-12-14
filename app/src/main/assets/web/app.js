@@ -223,6 +223,7 @@
   const saveSettingsBtn = document.getElementById('save-settings-btn');
   const langBtn = document.getElementById('lang-btn');
   const langLabel = document.getElementById('lang-label');
+  const kbLangKey = document.getElementById('kb-lang-key');
   const fullscreenBtn = document.getElementById('fullscreen-btn');
   const lightCycleBtn = document.getElementById('light-cycle-btn');
   const lightModeLabel = document.getElementById('light-mode-label');
@@ -429,8 +430,74 @@
   }
 
   // =========================================================
-  // 3D KEYBOARD & RGB LIGHTING ENGINE
+  // 3D KEYBOARD, BILINGUAL (EN/AR) & RGB LIGHTING ENGINE
   // =========================================================
+  const SPECIAL_KEY_MAP = {
+    Space: ' ',
+    Escape: 'Escape',
+    Tab: 'Tab',
+    Backspace: 'Backspace',
+    Enter: 'Enter',
+    Delete: 'Delete',
+    Insert: 'Insert',
+    Home: 'Home',
+    End: 'End',
+    PageUp: 'PageUp',
+    PageDown: 'PageDown',
+    ArrowUp: 'ArrowUp',
+    ArrowDown: 'ArrowDown',
+    ArrowLeft: 'ArrowLeft',
+    ArrowRight: 'ArrowRight',
+    PrintScreen: 'PrintScreen',
+    ContextMenu: 'ContextMenu'
+  };
+
+  const ARABIC_BASE_MAP = {
+    Backquote: 'ذ',
+    Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4', Digit5: '5',
+    Digit6: '6', Digit7: '7', Digit8: '8', Digit9: '9', Digit0: '0',
+    Minus: '-', Equal: '=',
+    KeyQ: 'ض', KeyW: 'ص', KeyE: 'ث', KeyR: 'ق', KeyT: 'ف',
+    KeyY: 'غ', KeyU: 'ع', KeyI: 'ه', KeyO: 'خ', KeyP: 'ح',
+    BracketLeft: 'ج', BracketRight: 'د', Backslash: '\\',
+    KeyA: 'ش', KeyS: 'س', KeyD: 'ي', KeyF: 'ب', KeyG: 'ل',
+    KeyH: 'ا', KeyJ: 'ت', KeyK: 'ن', KeyL: 'م',
+    Semicolon: 'ك', Quote: 'ط',
+    KeyZ: 'ئ', KeyX: 'ء', KeyC: 'ؤ', KeyV: 'ر', KeyB: 'لا',
+    KeyN: 'ى', KeyM: 'ة', Comma: 'و', Period: 'ز', Slash: 'ظ'
+  };
+
+  const ARABIC_SHIFT_MAP = {
+    Backquote: 'ّ',
+    Digit1: '!', Digit2: '@', Digit3: '#', Digit4: '$', Digit5: '%',
+    Digit6: '^', Digit7: '&', Digit8: '*', Digit9: ')', Digit0: '(',
+    Minus: '_', Equal: '+',
+    KeyQ: 'َ', KeyW: 'ً', KeyE: 'ُ', KeyR: 'ٌ', KeyT: 'لإ',
+    KeyY: 'إ', KeyU: '‘', KeyI: '÷', KeyO: '×', KeyP: '؛',
+    BracketLeft: '<', BracketRight: '>', Backslash: '|',
+    KeyA: 'ِ', KeyS: 'ٍ', KeyD: ']', KeyF: '[', KeyG: 'لأ',
+    KeyH: 'أ', KeyJ: 'ـ', KeyK: '،', KeyL: '/',
+    Semicolon: ':', Quote: '"',
+    KeyZ: '~', KeyX: 'ْ', KeyC: '}', KeyV: '{', KeyB: 'لآ',
+    KeyN: 'آ', KeyM: '’', Comma: ',', Period: '.', Slash: '؟'
+  };
+
+  function toggleKeyboardLanguage() {
+    prefs.layout = prefs.layout === 'en' ? 'ar' : 'en';
+    applyVisualPrefs();
+    savePrefs();
+    triggerHaptic(22);
+    playMechanicalClick('Tab');
+  }
+
+  function clearLatchedModifiers() {
+    modifiers.ctrl = false;
+    modifiers.alt = false;
+    modifiers.shift = false;
+    modifiers.meta = false;
+    document.querySelectorAll('.key.latched').forEach(el => el.classList.remove('latched'));
+  }
+
   function sendKeyDown(code, key) {
     sendRaw({ type: 'key_down', code: code, key: key, modifiers: modifiers });
   }
@@ -442,12 +509,9 @@
   function releaseAllHeldKeys() {
     heldKeys.forEach(code => sendKeyUp(code, ''));
     heldKeys.clear();
-    modifiers.ctrl = false;
-    modifiers.alt = false;
-    modifiers.shift = false;
-    modifiers.meta = false;
-    document.querySelectorAll('.key.pressed, .key.latched').forEach(el => {
-      el.classList.remove('pressed', 'latched');
+    clearLatchedModifiers();
+    document.querySelectorAll('.key.pressed').forEach(el => {
+      el.classList.remove('pressed');
     });
     sendRaw({ type: 'release_all' });
   }
@@ -464,6 +528,22 @@
   const allKeys = document.querySelectorAll('.key');
   allKeys.forEach((keyEl, idx) => {
     keyEl.style.setProperty('--key-idx', String(idx));
+
+    // Dedicated bilingual language switch key on the keyboard itself
+    if (keyEl.id === 'kb-lang-key') {
+      keyEl.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        keyEl.classList.add('pressed');
+        triggerKeyAura(keyEl);
+        toggleKeyboardLanguage();
+      });
+      const releaseLang = () => keyEl.classList.remove('pressed');
+      keyEl.addEventListener('pointerup', releaseLang);
+      keyEl.addEventListener('pointercancel', releaseLang);
+      keyEl.addEventListener('pointerleave', releaseLang);
+      return;
+    }
+
     const code = keyEl.getAttribute('data-code');
     if (!code) return;
 
@@ -482,37 +562,72 @@
         return;
       }
 
-      // Sticky Modifiers
+      // Sticky Modifiers + Alt+Shift Language Switch + Win double-tap
       if (code.startsWith('Shift')) {
+        if (modifiers.alt) {
+          clearLatchedModifiers();
+          toggleKeyboardLanguage();
+          sendRaw({ type: 'key_down', code: 'ShiftLeft', key: 'Shift', modifiers: { ctrl: false, alt: true, shift: true, meta: false } });
+          setTimeout(() => sendRaw({ type: 'key_up', code: 'ShiftLeft', key: 'Shift', modifiers: { ctrl: false, alt: false, shift: false, meta: false } }), 60);
+          return;
+        }
         modifiers.shift = !modifiers.shift;
-        keyEl.classList.toggle('latched', modifiers.shift);
+        document.querySelectorAll('.key[data-code^="Shift"]').forEach(el => el.classList.toggle('latched', modifiers.shift));
         return;
       }
       if (code.startsWith('Control')) {
         modifiers.ctrl = !modifiers.ctrl;
-        keyEl.classList.toggle('latched', modifiers.ctrl);
+        document.querySelectorAll('.key[data-code^="Control"]').forEach(el => el.classList.toggle('latched', modifiers.ctrl));
         return;
       }
       if (code.startsWith('Alt')) {
+        if (modifiers.shift) {
+          clearLatchedModifiers();
+          toggleKeyboardLanguage();
+          sendRaw({ type: 'key_down', code: 'AltLeft', key: 'Alt', modifiers: { ctrl: false, alt: true, shift: true, meta: false } });
+          setTimeout(() => sendRaw({ type: 'key_up', code: 'AltLeft', key: 'Alt', modifiers: { ctrl: false, alt: false, shift: false, meta: false } }), 60);
+          return;
+        }
         modifiers.alt = !modifiers.alt;
-        keyEl.classList.toggle('latched', modifiers.alt);
+        document.querySelectorAll('.key[data-code^="Alt"]').forEach(el => el.classList.toggle('latched', modifiers.alt));
         return;
       }
       if (code.startsWith('Meta')) {
-        modifiers.meta = !modifiers.meta;
-        keyEl.classList.toggle('latched', modifiers.meta);
+        if (modifiers.meta) {
+          // Second tap on Win key -> trigger standalone Win/Start tap and unlatch
+          clearLatchedModifiers();
+          sendKeyDown('MetaLeft', 'Meta');
+          setTimeout(() => sendKeyUp('MetaLeft', 'Meta'), 70);
+          return;
+        }
+        modifiers.meta = true;
+        keyEl.classList.add('latched');
+        return;
+      }
+
+      // Ctrl+Space or Win+Space switches language quickly
+      if (code === 'Space' && (modifiers.ctrl || modifiers.meta)) {
+        clearLatchedModifiers();
+        toggleKeyboardLanguage();
         return;
       }
 
       keyEl.classList.add('pressed');
       heldKeys.add(code);
 
-      const isArabic = prefs.layout === 'ar';
       let char = '';
-      if (isArabic) {
-        const arSpan = keyEl.querySelector('.k-ar');
-        if (arSpan) char = arSpan.textContent;
+      if (code in SPECIAL_KEY_MAP) {
+        char = SPECIAL_KEY_MAP[code];
+      } else if (code.startsWith('F') && /^F\d+$/.test(code)) {
+        char = code;
+      } else if (prefs.layout === 'ar') {
+        if (modifiers.shift && code in ARABIC_SHIFT_MAP) {
+          char = ARABIC_SHIFT_MAP[code];
+        } else if (code in ARABIC_BASE_MAP) {
+          char = ARABIC_BASE_MAP[code];
+        }
       }
+
       if (!char) {
         const mainSpan = keyEl.querySelector('.k-main');
         const subSpan = keyEl.querySelector('.k-sub');
@@ -526,9 +641,9 @@
 
       sendKeyDown(code, char);
 
-      if (modifiers.shift) {
-        modifiers.shift = false;
-        document.querySelectorAll('.key-shift').forEach(s => s.classList.remove('latched'));
+      // Clear one-shot latched modifiers after sending the combo/key
+      if (modifiers.shift || modifiers.ctrl || modifiers.alt || modifiers.meta) {
+        setTimeout(clearLatchedModifiers, 20);
       }
     });
 
@@ -540,7 +655,7 @@
         keyEl.classList.remove('pressed');
         heldKeys.delete(code);
         playMechanicalRelease(code);
-        sendKeyUp(code, '');
+        sendKeyUp(code, SPECIAL_KEY_MAP[code] || '');
       }
     };
 
@@ -564,6 +679,12 @@
     modifiers.alt = e.altKey;
     modifiers.shift = e.shiftKey;
     modifiers.meta = e.metaKey;
+
+    if ((e.altKey && (e.key === 'Shift' || e.code.startsWith('Shift'))) ||
+        (e.shiftKey && (e.key === 'Alt' || e.code.startsWith('Alt'))) ||
+        (e.ctrlKey && e.code === 'Space')) {
+      toggleKeyboardLanguage();
+    }
 
     const keyEl = document.querySelector(`.key[data-code="${e.code}"]`);
     if (keyEl) {
@@ -610,6 +731,10 @@
   // =========================================================
   // TRACKPAD ENGINE
   // =========================================================
+  let scrollAccumDx = 0;
+  let scrollAccumDy = 0;
+  let lastScrollSentAt = 0;
+
   if (padSurface) {
     padSurface.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -631,6 +756,8 @@
         }
       } else if (touchState.pointers.size === 2) {
         touchState.isTwoFingerScroll = true;
+        scrollAccumDx = 0;
+        scrollAccumDy = 0;
       }
     });
 
@@ -643,8 +770,14 @@
       const dy = e.clientY - prev.y;
       touchState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-        touchState.hasMoved = true;
+      if (!touchState.hasMoved) {
+        const totalDist = Math.hypot(e.clientX - touchState.startX, e.clientY - touchState.startY);
+        if (totalDist > 7) {
+          touchState.hasMoved = true;
+        } else {
+          // Ignore micro-jitter while tapping so clicks don't drift off-target
+          return;
+        }
       }
 
       if (touchIndicator && touchState.pointers.size === 1) {
@@ -652,7 +785,7 @@
         touchIndicator.style.top = `${e.offsetY}px`;
       }
 
-      if (touchState.pointers.size === 1) {
+      if (touchState.pointers.size === 1 && !touchState.isTwoFingerScroll) {
         let speedMultiplier = prefs.sensitivity;
         if (prefs.acceleration) {
           const velocity = Math.hypot(dx, dy);
@@ -666,7 +799,15 @@
           pointers: 1
         });
       } else if (touchState.pointers.size === 2) {
-        sendRaw({ type: 'mouse_scroll', dx: dx * 1.5, dy: dy * 1.5 });
+        scrollAccumDx += dx * 1.5;
+        scrollAccumDy += dy * 1.5;
+        const now = Date.now();
+        if (now - lastScrollSentAt >= 90) {
+          sendRaw({ type: 'mouse_scroll', dx: scrollAccumDx, dy: scrollAccumDy });
+          scrollAccumDx = 0;
+          scrollAccumDy = 0;
+          lastScrollSentAt = now;
+        }
       }
     });
 
@@ -677,9 +818,15 @@
 
       if (touchIndicator) touchIndicator.style.opacity = '0';
 
+      if (touchState.isTwoFingerScroll && (Math.abs(scrollAccumDx) > 2 || Math.abs(scrollAccumDy) > 2)) {
+        sendRaw({ type: 'mouse_scroll', dx: scrollAccumDx, dy: scrollAccumDy });
+        scrollAccumDx = 0;
+        scrollAccumDy = 0;
+      }
+
       const elapsed = Date.now() - touchState.startTime;
-      if (!touchState.hasMoved && elapsed < 280) {
-        if (numPointersBefore === 1 && prefs.tapToClick) {
+      if (!touchState.hasMoved && elapsed < 300) {
+        if (numPointersBefore === 1 && !touchState.isTwoFingerScroll && prefs.tapToClick) {
           const now = Date.now();
           if (now - touchState.lastTapTime < 320) {
             triggerHaptic(25);
@@ -695,6 +842,10 @@
           sendRaw({ type: 'mouse_click', button: 'right', action: 'click' });
         }
       }
+
+      if (touchState.pointers.size === 0) {
+        touchState.isTwoFingerScroll = false;
+      }
     };
 
     padSurface.addEventListener('pointerup', handlePointerUp);
@@ -702,29 +853,45 @@
   }
 
   if (btnLeftClick) {
+    let leftPressed = false;
     btnLeftClick.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      leftPressed = true;
+      btnLeftClick.classList.add('holding');
       triggerHaptic(20);
       playMechanicalClick('Space');
       sendRaw({ type: 'mouse_click', button: 'left', action: 'down' });
     });
-    btnLeftClick.addEventListener('pointerup', (e) => {
+    const releaseLeft = (e) => {
       e.preventDefault();
+      if (!leftPressed) return;
+      leftPressed = false;
+      btnLeftClick.classList.remove('holding');
       sendRaw({ type: 'mouse_click', button: 'left', action: 'up' });
-    });
+    };
+    btnLeftClick.addEventListener('pointerup', releaseLeft);
+    btnLeftClick.addEventListener('pointercancel', releaseLeft);
   }
 
   if (btnRightClick) {
+    let rightPressed = false;
     btnRightClick.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      rightPressed = true;
+      btnRightClick.classList.add('holding');
       triggerHaptic(20);
       playMechanicalClick('Space');
       sendRaw({ type: 'mouse_click', button: 'right', action: 'down' });
     });
-    btnRightClick.addEventListener('pointerup', (e) => {
+    const releaseRight = (e) => {
       e.preventDefault();
+      if (!rightPressed) return;
+      rightPressed = false;
+      btnRightClick.classList.remove('holding');
       sendRaw({ type: 'mouse_click', button: 'right', action: 'up' });
-    });
+    };
+    btnRightClick.addEventListener('pointerup', releaseRight);
+    btnRightClick.addEventListener('pointercancel', releaseRight);
   }
 
   // =========================================================
@@ -1070,7 +1237,7 @@
 
     document.body.classList.toggle('layout-ar', prefs.layout === 'ar');
     document.body.classList.toggle('layout-en', prefs.layout !== 'ar');
-    if (langLabel) langLabel.textContent = (prefs.layout || 'en').toUpperCase();
+    if (langLabel) langLabel.textContent = prefs.layout === 'ar' ? '🌐 عربي' : '🌐 EN';
   }
 
   if (lightCycleBtn) {
@@ -1087,12 +1254,7 @@
   }
 
   if (langBtn) {
-    langBtn.addEventListener('click', () => {
-      prefs.layout = prefs.layout === 'en' ? 'ar' : 'en';
-      applyVisualPrefs();
-      savePrefs();
-      triggerHaptic(20);
-    });
+    langBtn.addEventListener('click', toggleKeyboardLanguage);
   }
 
   document.querySelectorAll('.mode-btn').forEach(btn => {

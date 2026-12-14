@@ -260,6 +260,9 @@ class TouchKeyServerService : Service() {
     override fun onDestroy() {
         stopServer()
         try {
+            inputDispatcher.pointerManager.destroy()
+        } catch (_: Throwable) {}
+        try {
             inputDispatcher.systemDriver.close()
         } catch (_: Throwable) {}
         if (instance == this) {

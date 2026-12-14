@@ -1,5 +1,7 @@
 package com.example.service
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
@@ -12,8 +14,11 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.example.MainActivity
 import com.example.server.Modifiers
 import java.util.concurrent.ConcurrentHashMap
 
@@ -21,6 +26,9 @@ class TouchKeyInputMethodService : InputMethodService() {
 
     companion object {
         private const val TAG = "TouchKeyIME"
+        private const val IME_KEY_FLAGS =
+            KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+
         @Volatile
         var instance: TouchKeyInputMethodService? = null
             private set
@@ -54,7 +62,7 @@ class TouchKeyInputMethodService : InputMethodService() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#12161F"))
-            setPadding(24, 14, 24, 14)
+            setPadding(24, 16, 24, 16)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -70,20 +78,86 @@ class TouchKeyInputMethodService : InputMethodService() {
         }
 
         val subtitle = TextView(this).apply {
-            text = "Connect from browser to hide this bar and type like a hardware keyboard"
+            text = "Connect from browser to hide this bar, or switch back to tablet keyboard:"
             setTextColor(Color.parseColor("#A0AEC0"))
             textSize = 11f
             gravity = Gravity.CENTER
+            setPadding(0, 4, 0, 10)
         }
+
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val switchBtn = Button(this).apply {
+            text = "Switch Keyboard / تغيير اللغة"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(Color.parseColor("#090C12"))
+            setBackgroundColor(Color.parseColor("#4DEEEA"))
+            setPadding(24, 10, 24, 10)
+            setOnClickListener {
+                try {
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                    imm.showInputMethodPicker()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to open input method picker", e)
+                }
+            }
+        }
+
+        val openAppBtn = Button(this).apply {
+            text = "Open TouchKey"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setPadding(24, 10, 24, 10)
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = 16
+            }
+            layoutParams = lp
+            setOnClickListener {
+                try {
+                    val intent = Intent(this@TouchKeyInputMethodService, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to open MainActivity", e)
+                }
+            }
+        }
+
+        actionsRow.addView(switchBtn)
+        actionsRow.addView(openAppBtn)
 
         layout.addView(title)
         layout.addView(subtitle)
+        layout.addView(actionsRow)
         return layout
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         instance = this
+        val clientsConnected = TouchKeyServerService.instance
+            ?.connectedClients
+            ?.value
+            ?.isNotEmpty() == true
+        if (clientsConnected) {
+            try {
+                requestHideSelf(0)
+            } catch (_: Throwable) {}
+        }
     }
 
     override fun onDestroy() {
@@ -130,7 +204,7 @@ class TouchKeyInputMethodService : InputMethodService() {
                     metaState,
                     KeyCharacterMap.VIRTUAL_KEYBOARD,
                     0,
-                    KeyEvent.FLAG_FROM_SYSTEM
+                    IME_KEY_FLAGS
                 )
                 ic.sendKeyEvent(downEvent)
             }
@@ -159,7 +233,7 @@ class TouchKeyInputMethodService : InputMethodService() {
                     metaState,
                     KeyCharacterMap.VIRTUAL_KEYBOARD,
                     0,
-                    KeyEvent.FLAG_FROM_SYSTEM
+                    IME_KEY_FLAGS
                 )
                 ic.sendKeyEvent(upEvent)
             }
@@ -176,18 +250,21 @@ class TouchKeyInputMethodService : InputMethodService() {
             val now = SystemClock.uptimeMillis()
             mainHandler.post {
                 val ic = currentInputConnection ?: return@post
-                ic.sendKeyEvent(
+                val sentDown = ic.sendKeyEvent(
                     KeyEvent(
                         now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL,
-                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM
+                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, IME_KEY_FLAGS
                     )
                 )
                 ic.sendKeyEvent(
                     KeyEvent(
                         now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL,
-                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM
+                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, IME_KEY_FLAGS
                     )
                 )
+                if (!sentDown) {
+                    ic.deleteSurroundingText(1, 0)
+                }
             }
             true
         } catch (e: Exception) {
@@ -205,13 +282,13 @@ class TouchKeyInputMethodService : InputMethodService() {
                 ic.sendKeyEvent(
                     KeyEvent(
                         now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER,
-                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM
+                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, IME_KEY_FLAGS
                     )
                 )
                 ic.sendKeyEvent(
                     KeyEvent(
                         now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER,
-                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM
+                        0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, IME_KEY_FLAGS
                     )
                 )
             }

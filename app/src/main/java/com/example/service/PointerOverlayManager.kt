@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -15,48 +16,95 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import kotlin.math.roundToInt
 
 class PointerOverlayManager(private val context: Context) {
 
     companion object {
         private const val TAG = "PointerOverlay"
+        private const val TIP_OFFSET_DP = 4f
     }
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val metricsScratch = DisplayMetrics()
+    private val locationScratch = IntArray(2)
 
+    @Volatile
     var screenWidth = 1080f
         private set
+    @Volatile
     var screenHeight = 2400f
         private set
 
+    @Volatile
     var cursorX = 540f
         private set
+    @Volatile
     var cursorY = 1200f
         private set
 
+    // Measured WindowManager shift (0 on standard AOSP with FLAG_LAYOUT_IN_SCREEN; non-zero if OEM offsets overlays)
+    @Volatile
+    private var windowShiftX = 0f
+    @Volatile
+    private var windowShiftY = 0f
+
     private var cursorView: View? = null
+    @Volatile
     var isOverlayAttached = false
         private set
 
     private var isClickAnimating = false
     private var lastPermissionCheckTime = 0L
+    private var lastMetricsCheckTime = 0L
+    private var lastMoveLayoutTime = 0L
 
-    init {
-        updateScreenDimensions()
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            updateScreenDimensions()
+            repositionViewToCursor()
+            scheduleShiftCalibration()
+        }
     }
 
-    fun updateScreenDimensions() {
+    init {
+        updateScreenDimensions(forceCenter = true)
         try {
-            val metrics = DisplayMetrics()
+            displayManager.registerDisplayListener(displayListener, mainHandler)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to register DisplayListener", e)
+        }
+    }
+
+    fun destroy() {
+        try {
+            displayManager.unregisterDisplayListener(displayListener)
+        } catch (_: Exception) {}
+        hideOverlay()
+    }
+
+    fun updateScreenDimensions(forceCenter: Boolean = false) {
+        try {
             @Suppress("DEPRECATION")
-            windowManager.defaultDisplay.getRealMetrics(metrics)
-            if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
-                screenWidth = metrics.widthPixels.toFloat()
-                screenHeight = metrics.heightPixels.toFloat()
-                if (cursorX <= 0f || cursorY <= 0f) {
-                    cursorX = screenWidth / 2f
-                    cursorY = screenHeight / 2f
+            windowManager.defaultDisplay.getRealMetrics(metricsScratch)
+            val w = metricsScratch.widthPixels.toFloat()
+            val h = metricsScratch.heightPixels.toFloat()
+            if (w > 0f && h > 0f) {
+                val orientationChanged = (w != screenWidth || h != screenHeight)
+                screenWidth = w
+                screenHeight = h
+                if (forceCenter || cursorX <= 0f || cursorY <= 0f) {
+                    cursorX = (w / 2f).coerceIn(1f, (w - 2f).coerceAtLeast(1f))
+                    cursorY = (h / 2f).coerceIn(1f, (h - 2f).coerceAtLeast(1f))
+                } else if (orientationChanged) {
+                    cursorX = cursorX.coerceIn(1f, (w - 2f).coerceAtLeast(1f))
+                    cursorY = cursorY.coerceIn(1f, (h - 2f).coerceAtLeast(1f))
+                    windowShiftX = 0f
+                    windowShiftY = 0f
                 }
             }
         } catch (e: Exception) {
@@ -69,6 +117,56 @@ class PointerOverlayManager(private val context: Context) {
             Settings.canDrawOverlays(context)
         } else {
             true
+        }
+    }
+
+    private fun tipOffsetPx(): Float {
+        return TIP_OFFSET_DP * context.resources.displayMetrics.density
+    }
+
+    /**
+     * Returns the exact screen-space coordinate under the visible cyan arrow tip,
+     * accounting for any OEM WindowManager overlay offset.
+     */
+    fun getDispatchCoordinates(): Pair<Float, Float> {
+        val maxX = (screenWidth - 2f).coerceAtLeast(1f)
+        val maxY = (screenHeight - 2f).coerceAtLeast(1f)
+        val x = (cursorX + windowShiftX).coerceIn(1f, maxX)
+        val y = (cursorY + windowShiftY).coerceIn(1f, maxY)
+        return Pair(x, y)
+    }
+
+    private fun scheduleShiftCalibration() {
+        mainHandler.postDelayed({
+            val view = cursorView ?: return@postDelayed
+            val params = view.layoutParams as? WindowManager.LayoutParams ?: return@postDelayed
+            if (System.currentTimeMillis() - lastMoveLayoutTime < 120L) return@postDelayed
+            try {
+                if (!view.isAttachedToWindow) return@postDelayed
+                view.getLocationOnScreen(locationScratch)
+                val shiftX = (locationScratch[0] - params.x).toFloat()
+                val shiftY = (locationScratch[1] - params.y).toFloat()
+                // Sanity clamp in case of multi-display quirks
+                windowShiftX = if (kotlin.math.abs(shiftX) <= 220f) shiftX else 0f
+                windowShiftY = if (kotlin.math.abs(shiftY) <= 220f) shiftY else 0f
+            } catch (_: Exception) {}
+        }, 180L)
+    }
+
+    private fun repositionViewToCursor() {
+        if (!isOverlayAttached || cursorView == null) return
+        val tipOffset = tipOffsetPx()
+        val targetX = (cursorX - tipOffset).roundToInt()
+        val targetY = (cursorY - tipOffset).roundToInt()
+        mainHandler.post {
+            try {
+                val view = cursorView ?: return@post
+                val params = view.layoutParams as? WindowManager.LayoutParams ?: return@post
+                params.x = targetX
+                params.y = targetY
+                lastMoveLayoutTime = System.currentTimeMillis()
+                windowManager.updateViewLayout(view, params)
+            } catch (_: Exception) {}
         }
     }
 
@@ -86,8 +184,8 @@ class PointerOverlayManager(private val context: Context) {
             try {
                 updateScreenDimensions()
                 val density = context.resources.displayMetrics.density
-                // Size: 48dp box to comfortably house cursor and click ripple
                 val viewSize = (48 * density).toInt()
+                val tipOffset = tipOffsetPx()
 
                 val view = object : View(context) {
                     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -97,7 +195,7 @@ class PointerOverlayManager(private val context: Context) {
                     }
 
                     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#000000") // Deep contrast outline
+                        color = Color.parseColor("#000000")
                         style = Paint.Style.STROKE
                         strokeWidth = 2.5f * density
                         strokeJoin = Paint.Join.ROUND
@@ -131,12 +229,9 @@ class PointerOverlayManager(private val context: Context) {
                             close()
                         }
 
-                        // Outline
                         canvas.drawPath(path, outlinePaint)
-                        // Main Fill
                         canvas.drawPath(path, fillPaint)
 
-                        // Subtle inner highlight
                         val innerPath = Path().apply {
                             moveTo(6f * s, 7f * s)
                             lineTo(6f * s, 18f * s)
@@ -146,7 +241,6 @@ class PointerOverlayManager(private val context: Context) {
                         }
                         canvas.drawPath(innerPath, innerAccentPaint)
 
-                        // Click feedback ripple
                         if (isClickAnimating) {
                             canvas.drawCircle(4f * s, 4f * s, 14f * s, ripplePaint)
                         }
@@ -160,24 +254,28 @@ class PointerOverlayManager(private val context: Context) {
                     WindowManager.LayoutParams.TYPE_PHONE
                 }
 
+                @Suppress("DEPRECATION")
                 val params = WindowManager.LayoutParams(
                     viewSize,
                     viewSize,
                     layoutType,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     PixelFormat.TRANSLUCENT
                 ).apply {
                     gravity = Gravity.TOP or Gravity.START
-                    x = cursorX.toInt()
-                    y = cursorY.toInt()
+                    x = (cursorX - tipOffset).roundToInt()
+                    y = (cursorY - tipOffset).roundToInt()
                 }
 
                 windowManager.addView(view, params)
                 cursorView = view
                 isOverlayAttached = true
-                Log.i(TAG, "Pointer overlay successfully attached to WindowManager at (${cursorX.toInt()}, ${cursorY.toInt()})")
+                lastMoveLayoutTime = System.currentTimeMillis()
+                scheduleShiftCalibration()
+                Log.i(TAG, "Pointer overlay attached at (${cursorX.toInt()}, ${cursorY.toInt()}) for ${screenWidth.toInt()}x${screenHeight.toInt()}")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to attach cursor overlay to WindowManager", e)
                 isOverlayAttached = false
@@ -200,12 +298,18 @@ class PointerOverlayManager(private val context: Context) {
     }
 
     fun moveBy(dx: Float, dy: Float, sensitivity: Float = 1.0f) {
-        cursorX = (cursorX + dx * sensitivity).coerceIn(0f, screenWidth)
-        cursorY = (cursorY + dy * sensitivity).coerceIn(0f, screenHeight)
+        val now = System.currentTimeMillis()
+        if (now - lastMetricsCheckTime > 300L) {
+            lastMetricsCheckTime = now
+            updateScreenDimensions()
+        }
 
-        // If overlay is not attached yet, periodically check if permission is now granted and attach!
+        val maxX = (screenWidth - 2f).coerceAtLeast(1f)
+        val maxY = (screenHeight - 2f).coerceAtLeast(1f)
+        cursorX = (cursorX + dx * sensitivity).coerceIn(1f, maxX)
+        cursorY = (cursorY + dy * sensitivity).coerceIn(1f, maxY)
+
         if (!isOverlayAttached) {
-            val now = System.currentTimeMillis()
             if (now - lastPermissionCheckTime > 2000L) {
                 lastPermissionCheckTime = now
                 if (hasOverlayPermission()) {
@@ -216,15 +320,17 @@ class PointerOverlayManager(private val context: Context) {
         }
 
         if (isOverlayAttached && cursorView != null) {
+            val targetX = (cursorX - tipOffsetPx()).roundToInt()
+            val targetY = (cursorY - tipOffsetPx()).roundToInt()
             mainHandler.post {
                 try {
-                    val params = cursorView?.layoutParams as? WindowManager.LayoutParams
-                    if (params != null) {
-                        params.x = cursorX.toInt()
-                        params.y = cursorY.toInt()
-                        windowManager.updateViewLayout(cursorView, params)
-                    }
-                } catch (e: Exception) {
+                    val view = cursorView ?: return@post
+                    val params = view.layoutParams as? WindowManager.LayoutParams ?: return@post
+                    params.x = targetX
+                    params.y = targetY
+                    lastMoveLayoutTime = System.currentTimeMillis()
+                    windowManager.updateViewLayout(view, params)
+                } catch (_: Exception) {
                     // Ignored during rapid movements
                 }
             }

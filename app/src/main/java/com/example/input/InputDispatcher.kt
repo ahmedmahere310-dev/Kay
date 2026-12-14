@@ -36,6 +36,13 @@ class InputDispatcher(private val context: Context) {
     companion object {
         private const val TAG = "InputDispatcher"
         private const val MAX_LOGS = 60
+        private val NON_TEXT_KEY_CODES = setOf(
+            "Escape", "Tab", "CapsLock", "Backspace", "Enter", "Delete", "Insert",
+            "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+            "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight",
+            "MetaLeft", "MetaRight", "ContextMenu", "PrintScreen", "ScrollLock", "Pause",
+            "VolumeUp", "VolumeDown", "VolumeMute", "MediaTrackPrevious", "MediaTrackNext", "MediaPlayPause"
+        )
     }
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -103,6 +110,17 @@ class InputDispatcher(private val context: Context) {
     private var isLeftMouseHeld = false
     private var dragStartX = 0f
     private var dragStartY = 0f
+    private var lastScrollDispatchTime = 0L
+    private var pendingScrollDx = 0f
+    private var pendingScrollDy = 0f
+
+    private fun isPrintableTextEvent(event: InboundEvent.KeyDown, hasModifier: Boolean): Boolean {
+        if (hasModifier) return false
+        if (event.code.startsWith("F")) return false
+        if (event.code in NON_TEXT_KEY_CODES) return false
+        if (event.key.isEmpty()) return false
+        return event.key.none { it.isISOControl() }
+    }
 
     private fun handleKeyDown(event: InboundEvent.KeyDown) {
         val androidKeyCode = KeycodeMapper.toAndroidKeyCode(event.code)
@@ -136,12 +154,11 @@ class InputDispatcher(private val context: Context) {
             return
         }
 
-        // 3. Active TouchKey IME InputConnection (Hardware-style KeyEvent injection + Unicode Arabic fallback)
+        // 3. Active TouchKey IME InputConnection (commitText for English/Arabic chars + KeyEvent for specials/combos)
         val ime = TouchKeyInputMethodService.instance
         if (ime != null && ime.hasActiveConnection()) {
             when {
-                // Non-ASCII (e.g. Arabic) or unmapped printable symbol without Ctrl/Alt/Meta
-                !hasModifier && event.key.length == 1 && (isNonAscii || androidKeyCode == KeyEvent.KEYCODE_UNKNOWN) -> {
+                isPrintableTextEvent(event, hasModifier) -> {
                     ime.commitText(event.key)
                     return
                 }
@@ -178,14 +195,14 @@ class InputDispatcher(private val context: Context) {
                 event.code == "Space" -> {
                     if (a11y.injectTextIntoFocused(" ")) return
                 }
-                event.key.length == 1 && !hasModifier -> {
+                isPrintableTextEvent(event, hasModifier) -> {
                     if (a11y.injectTextIntoFocused(event.key)) return
                 }
             }
         }
 
         // 5. Single printable character clipboard fallback
-        if (event.key.length == 1 && !hasModifier) {
+        if (isPrintableTextEvent(event, hasModifier)) {
             handleTextInput(event.key)
         }
     }
@@ -204,9 +221,10 @@ class InputDispatcher(private val context: Context) {
             return
         }
 
-        val isNonAscii = event.key.length == 1 && event.key[0].code > 127
+        val hasModifier = event.modifiers.ctrl || event.modifiers.alt || event.modifiers.meta
+        val isSpecialOrCombo = hasModifier || event.code.startsWith("F") || event.code in NON_TEXT_KEY_CODES
         val ime = TouchKeyInputMethodService.instance
-        if (ime != null && ime.hasActiveConnection() && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN && !isNonAscii &&
+        if (ime != null && ime.hasActiveConnection() && isSpecialOrCombo && androidKeyCode != KeyEvent.KEYCODE_UNKNOWN &&
             event.code != "Backspace" && event.code != "Enter"
         ) {
             ime.sendKeyUp(androidKeyCode, event.modifiers)
@@ -282,8 +300,7 @@ class InputDispatcher(private val context: Context) {
         if (action != "up") {
             pointerManager.triggerClickAnimation()
         }
-        val curX = pointerManager.cursorX
-        val curY = pointerManager.cursorY
+        val (curX, curY) = pointerManager.getDispatchCoordinates()
 
         if (systemDriver.isConnected) {
             log("SYS_CLICK", "$button $action", "System Mouse (${systemDriver.driverMode}) at (${curX.toInt()}, ${curY.toInt()})")
@@ -340,8 +357,7 @@ class InputDispatcher(private val context: Context) {
             return
         }
 
-        val curX = pointerManager.cursorX
-        val curY = pointerManager.cursorY
+        val (curX, curY) = pointerManager.getDispatchCoordinates()
 
         if (systemDriver.isConnected) {
             log("SYS_SCROLL", "dx: ${dx.toInt()}, dy: ${dy.toInt()}", "System Mouse at (${curX.toInt()}, ${curY.toInt()})")
@@ -349,15 +365,27 @@ class InputDispatcher(private val context: Context) {
             return
         }
 
-        log("SCROLL", "dx: ${dx.toInt()}, dy: ${dy.toInt()}", "at (${curX.toInt()}, ${curY.toInt()})")
+        pendingScrollDx += dx * 3f
+        pendingScrollDy += dy * 3f
+        val now = System.currentTimeMillis()
+        if (now - lastScrollDispatchTime < 120L && kotlin.math.hypot(pendingScrollDx, pendingScrollDy) < 40f) {
+            return
+        }
+        val scrollDx = pendingScrollDx
+        val scrollDy = pendingScrollDy
+        pendingScrollDx = 0f
+        pendingScrollDy = 0f
+        lastScrollDispatchTime = now
+
+        log("SCROLL", "dx: ${scrollDx.toInt()}, dy: ${scrollDy.toInt()}", "at (${curX.toInt()}, ${curY.toInt()})")
 
         if (shellEngine.isEnabled) {
-            shellEngine.sendSwipe(curX, curY, curX - dx * 3f, curY - dy * 3f, 100L)
+            shellEngine.sendSwipe(curX, curY, curX - scrollDx, curY - scrollDy, 100L)
         }
 
         val a11y = TouchKeyAccessibilityService.instance
         if (a11y != null) {
-            a11y.dispatchScroll(curX, curY, dx * 3f, dy * 3f)
+            a11y.dispatchScroll(curX, curY, scrollDx, scrollDy)
         } else if (!shellEngine.isEnabled) {
             log("WARNING", "Accessibility disabled", "Enable TouchKey in Accessibility Settings to allow scroll")
         }

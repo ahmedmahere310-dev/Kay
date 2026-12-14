@@ -735,14 +735,53 @@ body.light-breathe .key {
   font-size: 11px;
   color: var(--text-ar);
   position: absolute;
-  bottom: 4px;
+  bottom: 3px;
   right: 5px;
   display: none;
   text-shadow: 0 0 6px var(--rgb-glow-soft);
 }
 
-body.layout-ar .k-ar {
+body.layout-ar .key:has(.k-ar) .k-main {
+  font-size: 9px;
+  color: var(--text-sub);
+  position: absolute;
+  top: 2px;
+  right: 5px;
+  opacity: 0.65;
+}
+
+body.layout-ar .key:has(.k-ar) .k-ar {
   display: inline-block;
+  position: static;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--rgb-glow) calc(var(--rgb-intensity) * 55%), transparent);
+}
+
+body.layout-ar .key-lang .k-main {
+  display: none;
+}
+
+body.layout-ar .key-lang .k-ar {
+  font-size: 11px;
+  color: var(--rgb-glow);
+}
+
+.key-lang {
+  flex: 1.25;
+  color: var(--rgb-glow);
+  border-color: color-mix(in srgb, var(--rgb-glow) 35%, rgba(255, 255, 255, 0.1));
+}
+
+.lang-pill {
+  border-color: color-mix(in srgb, var(--rgb-glow) 45%, #2b364a);
+}
+
+.pad-btn.holding {
+  background: var(--rgb-glow-soft);
+  color: var(--rgb-glow);
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.75);
 }
 
 /* Keycap Accents & Widths */

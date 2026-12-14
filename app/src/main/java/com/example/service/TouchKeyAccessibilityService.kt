@@ -2,12 +2,15 @@ package com.example.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
 import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.DisplayMetrics
 import android.util.Log
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
@@ -44,89 +47,122 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         Log.i(TAG, "TouchKey Accessibility Service Destroyed")
     }
 
+    private fun clampPoint(x: Float, y: Float): Pair<Float, Float> {
+        return try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(metrics)
+            val maxX = (metrics.widthPixels - 2f).coerceAtLeast(2f)
+            val maxY = (metrics.heightPixels - 2f).coerceAtLeast(2f)
+            Pair(x.coerceIn(1f, maxX), y.coerceIn(1f, maxY))
+        } catch (_: Throwable) {
+            Pair(x.coerceAtLeast(1f), y.coerceAtLeast(1f))
+        }
+    }
+
     fun dispatchTap(x: Float, y: Float, callback: ((Boolean) -> Unit)? = null) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             callback?.invoke(false)
             return
         }
 
-        try {
-            val path = Path().apply {
-                moveTo(x, y)
-                lineTo(x + 1f, y + 1f)
-            }
-            val stroke = GestureDescription.StrokeDescription(path, 0, 60L)
-            val gesture = GestureDescription.Builder().addStroke(stroke).build()
-
-            dispatchGesture(gesture, object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    callback?.invoke(true)
+        mainHandler.post {
+            try {
+                val (cx, cy) = clampPoint(x, y)
+                val path = Path().apply {
+                    moveTo(cx, cy)
+                    lineTo(cx + 0.5f, cy + 0.5f)
                 }
-                override fun onCancelled(gestureDescription: GestureDescription?) {
+                val stroke = GestureDescription.StrokeDescription(path, 0, 55L)
+                val gesture = GestureDescription.Builder().addStroke(stroke).build()
+
+                val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        callback?.invoke(true)
+                    }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        Log.w(TAG, "Tap gesture cancelled at ($cx, $cy)")
+                        callback?.invoke(false)
+                    }
+                }, null)
+                if (!dispatched) {
                     callback?.invoke(false)
                 }
-            }, null)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to dispatch tap at ($x, $y)", e)
-            callback?.invoke(false)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to dispatch tap at ($x, $y)", e)
+                callback?.invoke(false)
+            }
         }
     }
 
     fun dispatchDoubleTap(x: Float, y: Float) {
-        dispatchTap(x, y) {
-            mainHandler.postDelayed({
-                dispatchTap(x, y)
-            }, 120L)
+        dispatchTap(x, y) { ok ->
+            if (ok) {
+                mainHandler.postDelayed({
+                    dispatchTap(x, y)
+                }, 110L)
+            }
         }
     }
 
     fun dispatchLongPress(x: Float, y: Float, durationMs: Long = 550L) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
 
-        try {
-            val path = Path().apply {
-                moveTo(x, y)
-                lineTo(x + 1f, y + 1f)
+        mainHandler.post {
+            try {
+                val (cx, cy) = clampPoint(x, y)
+                val path = Path().apply {
+                    moveTo(cx, cy)
+                    lineTo(cx + 0.5f, cy + 0.5f)
+                }
+                val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceAtLeast(450L))
+                val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                dispatchGesture(gesture, null, null)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to dispatch long press at ($x, $y)", e)
             }
-            val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceAtLeast(450L))
-            val gesture = GestureDescription.Builder().addStroke(stroke).build()
-            dispatchGesture(gesture, null, null)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to dispatch long press at ($x, $y)", e)
         }
     }
 
     fun dispatchDrag(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long = 280L) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
 
-        try {
-            val path = Path().apply {
-                moveTo(startX, startY)
-                lineTo(endX, endY)
+        mainHandler.post {
+            try {
+                val (sx, sy) = clampPoint(startX, startY)
+                val (ex, ey) = clampPoint(endX, endY)
+                val path = Path().apply {
+                    moveTo(sx, sy)
+                    lineTo(ex, ey)
+                }
+                val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceAtLeast(100L))
+                val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                dispatchGesture(gesture, null, null)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to dispatch drag", e)
             }
-            val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceAtLeast(100L))
-            val gesture = GestureDescription.Builder().addStroke(stroke).build()
-            dispatchGesture(gesture, null, null)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to dispatch drag", e)
         }
     }
 
     fun dispatchScroll(originX: Float, originY: Float, deltaX: Float, deltaY: Float) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
 
-        try {
-            val endX = (originX - deltaX).coerceAtLeast(10f)
-            val endY = (originY - deltaY).coerceAtLeast(10f)
-            val path = Path().apply {
-                moveTo(originX, originY)
-                lineTo(endX, endY)
+        mainHandler.post {
+            try {
+                val (sx, sy) = clampPoint(originX, originY)
+                val (ex, ey) = clampPoint(sx - deltaX, sy - deltaY)
+                if (kotlin.math.hypot(ex - sx, ey - sy) < 2f) return@post
+                val path = Path().apply {
+                    moveTo(sx, sy)
+                    lineTo(ex, ey)
+                }
+                val stroke = GestureDescription.StrokeDescription(path, 0, 150L)
+                val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                dispatchGesture(gesture, null, null)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to dispatch scroll", e)
             }
-            val stroke = GestureDescription.StrokeDescription(path, 0, 150L)
-            val gesture = GestureDescription.Builder().addStroke(stroke).build()
-            dispatchGesture(gesture, null, null)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to dispatch scroll", e)
         }
     }
 
@@ -141,9 +177,25 @@ class TouchKeyAccessibilityService : AccessibilityService() {
 
     private fun findEditableFocusedNode(): AccessibilityNodeInfo? {
         val root = rootInActiveWindow ?: return null
-        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
-        focused.refresh()
-        return if (focused.isEditable) focused else null
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused != null) {
+            focused.refresh()
+            if (focused.isEditable) return focused
+        }
+        return findFirstEditableNode(root, preferFocused = true)
+            ?: findFirstEditableNode(root, preferFocused = false)
+    }
+
+    private fun findFirstEditableNode(node: AccessibilityNodeInfo?, preferFocused: Boolean): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.isEditable && (!preferFocused || node.isFocused)) {
+            return node
+        }
+        for (i in 0 until node.childCount) {
+            val found = findFirstEditableNode(node.getChild(i), preferFocused)
+            if (found != null) return found
+        }
+        return null
     }
 
     private fun getActualCurrentText(node: AccessibilityNodeInfo): String {
@@ -153,9 +205,6 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         return node.text?.toString() ?: ""
     }
 
-    /**
-     * Inserts or appends text into currently focused editable view without overwriting existing text.
-     */
     fun injectTextIntoFocused(text: String): Boolean {
         return try {
             val focused = findEditableFocusedNode() ?: return false
@@ -192,9 +241,6 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Deletes one character before the cursor (or selected range) in the focused editable node.
-     */
     fun deleteCharInFocused(): Boolean {
         return try {
             val focused = findEditableFocusedNode() ?: return false
@@ -240,9 +286,6 @@ class TouchKeyAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Performs IME enter action on API 30+ or inserts a newline in the focused editable node.
-     */
     fun sendEnterInFocused(): Boolean {
         return try {
             val focused = findEditableFocusedNode() ?: return false
